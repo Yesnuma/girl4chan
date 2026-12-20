@@ -6873,46 +6873,57 @@ window.loadMyProfile = async function(addToHistory = true) {
         async function renderCollectionsTab(container, ownerId, isOwner, ownerData, viewerIsSub) {
             container.innerHTML = '';
             try {
-                // albums as big covers, 2 per row
+                // each album: its name, then a 3x3 grid of its first nine finds at normal photo size
                 const showcases = await fetchUserShowcases(ownerId);
                 const visible = showcases.filter(sc => {
                     const vis = sc.data.visibility || 'public';
                     return isOwner || isAdmin() || vis === 'public' || (vis === 'subs' && viewerIsSub);
-                });
-                if (visible.length > 0 || isOwner) {
-                    const head = document.createElement('div');
-                    head.style.cssText = 'font-family:Courier New,monospace; font-size:11px; color:#0600ff; font-weight:bold; margin:14px 0 8px; text-align:left; width:100%;';
-                    head.textContent = '━ albums ━';
-                    container.appendChild(head);
-                    const grid2 = document.createElement('div');
-                    grid2.style.cssText = 'display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%;';
-                    if (isOwner) {
-                        const addCard = document.createElement('div');
-                        addCard.style.cssText = 'cursor:pointer; font-family:Courier New,monospace; text-align:left;';
-                        addCard.onclick = () => window.openAlbumCreator();
-                        addCard.innerHTML = '<div style="width:100%; aspect-ratio:1; border:2px dashed #0600ff; display:flex; align-items:center; justify-content:center; font-size:30px; color:#0600ff;">＋</div><div style="font-size:11px; font-weight:bold; margin-top:4px; color:#0600ff;">new album</div>';
-                        grid2.appendChild(addCard);
-                    }
-                    visible.forEach(sc => {
-                        const filled = (sc.data.slots || []).filter(Boolean);
-                        const card = document.createElement('div');
-                        card.style.cssText = 'cursor:pointer; font-family:Courier New,monospace; text-align:left;';
-                        card.onclick = () => loadShowcasePage(sc.id, sc.data.name);
-                        const cov = document.createElement('div');
-                        cov.style.cssText = 'width:100%; aspect-ratio:1; background:#ddd center/cover no-repeat; border:2px solid #0600ff;' + (filled[0] ? ' background-image:url(' + filled[0].imageUrl + ');' : '');
-                        card.appendChild(cov);
-                        const nm = document.createElement('div');
-                        nm.style.cssText = 'font-size:11px; font-weight:bold; margin-top:4px;';
-                        nm.textContent = '✦ ' + sc.data.name;
-                        card.appendChild(nm);
-                        const ct = document.createElement('div');
-                        ct.style.cssText = 'font-size:9px; color:#999;';
-                        ct.textContent = filled.length + ' finds';
-                        card.appendChild(ct);
-                        grid2.appendChild(card);
-                    });
-                    container.appendChild(grid2);
+                }).filter(sc => isOwner || (sc.data.slots || []).filter(Boolean).length > 0);
+                if (isOwner) {
+                    const addBtn = document.createElement('button');
+                    addBtn.textContent = '＋ new album';
+                    addBtn.style.cssText = 'display:block; margin:14px 0 0; background:#fff; border:1px dashed #0600ff; color:#0600ff; font-family:Courier New,monospace; font-size:11px; font-weight:bold; padding:8px 14px; cursor:pointer;';
+                    addBtn.onclick = () => window.openAlbumCreator();
+                    container.appendChild(addBtn);
                 }
+                visible.forEach(sc => {
+                    const filled = (sc.data.slots || []).filter(Boolean);
+                    const open = (e) => { if (e) e.preventDefault(); loadShowcasePage(sc.id, sc.data.name); };
+
+                    const head = document.createElement('div');
+                    head.style.cssText = 'display:flex; align-items:baseline; justify-content:space-between; gap:10px; width:100%; margin:22px 0 8px; font-family:Courier New,monospace; text-align:left; cursor:pointer;';
+                    head.onclick = open;
+                    const nm = document.createElement('span');
+                    nm.style.cssText = 'font-size:14px; font-weight:bold; color:#000;';
+                    nm.textContent = sc.data.name;
+                    head.appendChild(nm);
+                    const all = document.createElement('span');
+                    all.style.cssText = 'font-size:10px; color:#0600ff; white-space:nowrap;';
+                    all.textContent = filled.length > 9 ? 'see all ' + filled.length + ' →' : filled.length + (filled.length === 1 ? ' find' : ' finds');
+                    head.appendChild(all);
+                    container.appendChild(head);
+
+                    if (filled.length === 0) {
+                        const empty = document.createElement('div');
+                        empty.style.cssText = 'font-family:Courier New,monospace; font-size:10px; color:#999; padding:2px 0 6px; text-align:left;';
+                        empty.textContent = 'empty — tap "edit my albums" to fill it';
+                        container.appendChild(empty);
+                        return;
+                    }
+                    const nine = document.createElement('div');
+                    nine.style.cssText = 'display:grid; grid-template-columns:repeat(3,1fr); gap:2px; margin:0 -16px; width:calc(100% + 32px);';
+                    filled.slice(0, 9).forEach(slot => {
+                        const img = document.createElement('img');
+                        img.src = slot.imageUrl;
+                        img.alt = '';
+                        img.loading = 'lazy';
+                        img.draggable = false;
+                        img.style.cssText = 'width:100%; aspect-ratio:3/4; object-fit:cover; display:block; cursor:pointer; background:#eee;';
+                        img.onclick = () => openImageDetail(slot.imageId, slot.imageUrl, slot.link || '', slot.tags || []);
+                        nine.appendChild(img);
+                    });
+                    container.appendChild(nine);
+                });
 
                 // likes as a proper grid
                 const likeIds = (ownerData.likes || []).slice(0, 30);
