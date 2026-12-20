@@ -1613,7 +1613,7 @@
     <script type="module">
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
         import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
-        import { getFirestore, initializeFirestore, collection, addDoc, doc, setDoc, getDoc, getDocs, query, orderBy, updateDoc, arrayUnion, arrayRemove, deleteDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { getFirestore, initializeFirestore, collection, addDoc, doc, setDoc, getDoc, getDocs, query, orderBy, where, limit, updateDoc, arrayUnion, arrayRemove, deleteDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
         import { getStorage, ref, uploadBytes, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
 
         // Firebase configuration
@@ -1782,19 +1782,26 @@ window.toggleVisitorView = function() {
 
             // Always load public content regardless of auth state
             applySiteTheme();
-            await loadCollections();
-
             // /u/username inbound links land on that profile
             const uMatch = window.location.pathname.match(/^\/u\/([^\/]+)\/?$/);
+            if (uMatch) { loadCollections(); } else { await loadCollections(); }
             if (uMatch) {
                 const wantedLower = decodeURIComponent(uMatch[1]).toLowerCase();
                 try {
-                    const usersSnap = await getDocs(collection(db, 'users'));
                     let found = null;
-                    usersSnap.forEach(u => {
-                        const un = (u.data().username || '').toLowerCase();
-                        if (un === wantedLower) found = { id: u.id, username: u.data().username };
-                    });
+                    const fastSnap = await getDocs(query(collection(db, 'users'), where('usernameLower', '==', wantedLower), limit(1)));
+                    fastSnap.forEach(u => { found = { id: u.id, username: u.data().username }; });
+                    if (!found) {
+                        const exactSnap = await getDocs(query(collection(db, 'users'), where('username', '==', decodeURIComponent(uMatch[1])), limit(1)));
+                        exactSnap.forEach(u => { found = { id: u.id, username: u.data().username }; });
+                    }
+                    if (!found) {
+                        const usersSnap = await getDocs(collection(db, 'users'));
+                        usersSnap.forEach(u => {
+                            const un = (u.data().username || '').toLowerCase();
+                            if (un === wantedLower) found = { id: u.id, username: u.data().username };
+                        });
+                    }
                     if (found) {
                         await loadUserProfile(found.id, found.username, false);
                         return;
@@ -2295,7 +2302,7 @@ async function loadTagFeed(tag, addToHistory = true, resetFilters = true) {
                 item.dataset.imageUrl = data.imageUrl;
                 item.dataset.link = data.link || '';
                 item.dataset.tags = JSON.stringify(imageTags);
-                item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
 
                 addGestureHandlers(item);
 
@@ -3022,7 +3029,7 @@ async function deleteCollection(collectionId, collectionName) {
                         item.dataset.imageUrl = data.imageUrl;
                         item.dataset.link = data.link || '';
                         item.dataset.tags = JSON.stringify(data.tags || []);
-                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
                         addGestureHandlers(item, true);
                         grid.appendChild(item);
                     }
@@ -3568,11 +3575,7 @@ async function deleteCollection(collectionId, collectionName) {
             } catch (e) { console.error('profile header failed:', e); }
             
             try {
-                const imagesQuery = query(
-                    collection(db, 'images'), 
-                    orderBy('createdAt', 'desc')
-                );
-                const snapshot = await getDocs(imagesQuery);
+                const snapshot = await fetchUserImageDocs(userId);
                 
                 snapshot.forEach((doc) => {
                     const data = doc.data();
@@ -3585,7 +3588,7 @@ async function deleteCollection(collectionId, collectionName) {
                         item.dataset.imageUrl = data.imageUrl;
                         item.dataset.link = data.link || '';
                         item.dataset.tags = JSON.stringify(data.tags || []);
-                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
                         
                         // Add gestures but NO drag (read-only for other users)
                         addGestureHandlers(item, false);
@@ -4055,8 +4058,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                 
                 
                 // Get all user's images (shared between premium and free)
-                const imagesQuery = query(collection(db, 'images'), orderBy('createdAt', 'desc'));
-                const snapshot = await getDocs(imagesQuery);
+                const snapshot = await fetchUserImageDocs(auth.currentUser.uid);
                 let uploadCount = 0;
                 const userImages = [];
                 snapshot.forEach((d) => {
@@ -4179,7 +4181,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                         item.dataset.imageUrl = data.imageUrl;
                         item.dataset.link = data.link || '';
                         item.dataset.tags = JSON.stringify(data.tags || []);
-                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                        item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
                         addGestureHandlers(item, true);
                         grid.appendChild(item);
                     });
@@ -4253,7 +4255,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                             item.dataset.imageUrl = data.imageUrl;
                             item.dataset.link = data.link || '';
                             item.dataset.tags = JSON.stringify(data.tags || []);
-                            item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                            item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
                             addGestureHandlers(item);
                             grid.appendChild(item);
                         }
@@ -6275,7 +6277,7 @@ window.loadMyProfile = async function(addToHistory = true) {
 
         async function renderUserBrandLogSection(container, ownerId, isOwner, isPublicSetting) {
             try {
-                const snap = await getDocs(collection(db, 'userBrandLogs'));
+                const snap = await getDocs(query(collection(db, 'userBrandLogs'), where('ownerId', '==', ownerId)));
                 const entries = [];
                 snap.forEach(d => { if (d.data().ownerId === ownerId) entries.push({ id: d.id, data: d.data() }); });
                 entries.sort((a, b) => (a.data.nameLower || '').localeCompare(b.data.nameLower || ''));
@@ -6701,8 +6703,21 @@ window.loadMyProfile = async function(addToHistory = true) {
             return layout;
         }
 
+        async function fetchUserImageDocs(userId) {
+            const snap = await getDocs(query(collection(db, 'images'), where('userId', '==', userId)));
+            const ms = (d) => {
+                const c = d.data().createdAt;
+                if (!c) return 0;
+                if (typeof c.toMillis === 'function') return c.toMillis();
+                if (typeof c.seconds === 'number') return c.seconds * 1000;
+                const t = new Date(c).getTime();
+                return isNaN(t) ? 0 : t;
+            };
+            return snap.docs.slice().sort((a, b) => ms(b) - ms(a));
+        }
+
         async function fetchUserShowcases(ownerId) {
-            const snap = await getDocs(collection(db, 'showcases'));
+            const snap = await getDocs(query(collection(db, 'showcases'), where('ownerId', '==', ownerId)));
             const out = [];
             snap.forEach(d => { if (d.data().ownerId === ownerId) out.push({ id: d.id, data: d.data() }); });
             out.sort((a, b) => (a.data.createdAt?.seconds || 0) - (b.data.createdAt?.seconds || 0));
@@ -8243,7 +8258,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                     item.dataset.imageUrl = data.imageUrl;
                     item.dataset.link = data.link || '';
                     item.dataset.tags = JSON.stringify(data.tags || []);
-                    item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false">`;
+                    item.innerHTML = `<img src="${data.imageUrl}" alt="" draggable="false" loading="lazy" decoding="async">`;
 
                     addGestureHandlers(item);
 
