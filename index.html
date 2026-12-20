@@ -4113,7 +4113,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                     // edit toggle lives above the tabs
                     const editBtn = document.createElement('button');
                     window._profileEditing = window._profileEditing === true;
-                    editBtn.textContent = window._profileEditing ? '✓ done editing' : 'edit my storefront ✎';
+                    editBtn.textContent = window._profileEditing ? '✓ done editing' : 'edit my albums ✎';
                     editBtn.style.cssText = 'display:inline-block; width:auto; margin:6px 0 0; background:' + (window._profileEditing ? '#0600ff' : '#fff') + '; border:1px solid #0600ff; color:' + (window._profileEditing ? '#F9FF00' : '#0600ff') + '; font-family:Courier New,monospace; font-size:11px; padding:4px 12px; cursor:pointer;';
                     editBtn.onclick = () => { window._profileEditing = !window._profileEditing; loadMyProfile(false); };
                     profileHeader.appendChild(editBtn);
@@ -6754,74 +6754,86 @@ window.loadMyProfile = async function(addToHistory = true) {
             return row;
         };
 
-        // ── PROFILE TABS: storefront / collections / everything ──
+        // ── PROFILE TABS: collections / brand log / everything ──
+        // returns the album-arranging container when the owner is in edit mode, otherwise null
         window.buildProfileTabs = function(headerEl, ownerId, isOwner, ownerData, viewerIsSub) {
-            // containers
-            const oldTabs = document.getElementById('profileTabRow'); if (oldTabs) oldTabs.remove();
-            const oldT1 = document.getElementById('tabStorefront'); if (oldT1) oldT1.remove();
-            const oldT2 = document.getElementById('tabCollections'); if (oldT2) oldT2.remove();
+            ['profileTabRow', 'tabStorefront', 'tabCollections', 'tabLog'].forEach(id => {
+                const old = document.getElementById(id); if (old) old.remove();
+            });
+            const oldLab = document.getElementById('everythingLabel'); if (oldLab) oldLab.remove();
 
-            const gridEl = document.getElementById('imageGrid');
-            const sortBar = document.getElementById('profileSortBar');
-            const tagFilters = document.getElementById('profileTagFilters');
+            const editing = isOwner && window._profileEditing === true;
+            const logVis = ownerData.brandLogVisibility || (ownerData.brandLogPublic === true ? 'public' : 'private');
+            const showLogTab = isOwner || logVis !== 'private';
 
             const tabRow = document.createElement('div');
             tabRow.id = 'profileTabRow';
             tabRow.style.cssText = 'display:flex; width:100%; border-bottom:2px solid #0600ff; margin-top:14px; position:relative; z-index:30;';
             headerEl.appendChild(tabRow);
 
-            const t1 = document.createElement('div');
-            t1.id = 'tabStorefront';
-            t1.style.cssText = 'width:100%;';
-            headerEl.appendChild(t1);
+            const tCol = document.createElement('div');
+            tCol.id = 'tabCollections';
+            tCol.style.cssText = 'width:100%; display:none;';
+            headerEl.appendChild(tCol);
 
-            const t2 = document.createElement('div');
-            t2.id = 'tabCollections';
-            t2.style.cssText = 'width:100%; display:none;';
-            headerEl.appendChild(t2);
+            // edit mode: arrange / hide / fill / delete albums
+            const tArrange = document.createElement('div');
+            tArrange.id = 'tabStorefront';
+            tArrange.style.cssText = 'width:100%;';
+            if (editing) tCol.appendChild(tArrange);
+
+            const tCovers = document.createElement('div');
+            tCovers.style.cssText = 'width:100%;';
+            if (!editing) tCol.appendChild(tCovers);
+
+            const tLog = document.createElement('div');
+            tLog.id = 'tabLog';
+            tLog.style.cssText = 'width:100%; display:none;';
+            headerEl.appendChild(tLog);
 
             let collectionsRendered = false;
+            let logRendered = false;
 
             function setTab(which) {
                 window._profileTab = which;
+                window._profileTabOwner = ownerId;
                 tabRow.querySelectorAll('button').forEach(b => {
                     const active = b.dataset.tab === which;
                     b.style.background = active ? '#0600ff' : '#fff';
                     b.style.color = active ? '#F9FF00' : '#0600ff';
                 });
-                t1.style.display = which === 'storefront' ? 'block' : 'none';
-                t2.style.display = which === 'collections' ? 'block' : 'none';
+                tCol.style.display = which === 'collections' ? 'block' : 'none';
+                tLog.style.display = which === 'log' ? 'block' : 'none';
                 const showAll = which === 'everything';
-                const showGrid = showAll || which === 'storefront'; // everything anchors the storefront base
                 const g = document.getElementById('imageGrid');
                 const sb = document.getElementById('profileSortBar');
                 const tf = document.getElementById('profileTagFilters');
                 const tc = document.getElementById('profileTagChips');
-                if (g) g.style.display = showGrid ? '' : 'none';
+                if (g) g.style.display = showAll ? '' : 'none';
                 if (sb) sb.style.display = showAll ? '' : 'none';
                 if (tf) tf.style.display = showAll ? '' : 'none';
-                // labeled divider when the grid sits under the storefront
-                const oldLab = document.getElementById('everythingLabel');
-                if (oldLab) oldLab.remove();
-                if (which === 'storefront' && g) {
-                    const lab = document.createElement('div');
-                    lab.id = 'everythingLabel';
-                    lab.style.cssText = 'grid-column:1 / -1; font-family:Courier New,monospace; font-size:11px; color:#0600ff; font-weight:bold; padding:10px 2px 6px;';
-                    lab.textContent = '━ everything ━';
-                    g.prepend(lab);
-                }
-                if (which === 'everything' && g && !document.getElementById('profileTagChips')) {
+                if (showAll && g && !tc) {
                     window.buildProfileTagChips(g);
                 } else if (tc) {
                     tc.style.display = showAll ? '' : 'none';
                 }
-                if (which === 'collections' && !collectionsRendered) {
+                if (which === 'collections' && !collectionsRendered && !editing) {
                     collectionsRendered = true;
-                    renderCollectionsTab(t2, ownerId, isOwner, ownerData, viewerIsSub);
+                    renderCollectionsTab(tCovers, ownerId, isOwner, ownerData, viewerIsSub).then(count => {
+                        // a visitor landing on an empty collections tab sees their finds instead
+                        if (count === 0 && !isOwner && window._profileTab === 'collections' && window._profileTabOwner === ownerId) setTab('everything');
+                    });
+                }
+                if (which === 'log' && !logRendered) {
+                    logRendered = true;
+                    renderLogTab(tLog, ownerId, isOwner, logVis, viewerIsSub);
                 }
             }
 
-            [['storefront','storefront'],['collections','collections'],['everything','everything']].forEach(([id, label]) => {
+            const tabs = [['collections', 'collections']];
+            if (showLogTab) tabs.push(['log', 'brand log']);
+            tabs.push(['everything', 'everything']);
+            tabs.forEach(([id, label]) => {
                 const b = document.createElement('button');
                 b.dataset.tab = id;
                 b.textContent = label;
@@ -6831,9 +6843,32 @@ window.loadMyProfile = async function(addToHistory = true) {
             });
             tabRow.lastChild.style.borderRight = 'none';
 
-            setTab('storefront');
-            return t1;
+            // stay on the tab they were on when the same profile re-renders
+            const remembered = window._profileTabOwner === ownerId ? window._profileTab : null;
+            const start = editing ? 'collections' : (tabs.some(t => t[0] === remembered) ? remembered : 'collections');
+            setTab(start);
+            return editing ? tArrange : null;
         };
+
+        async function renderLogTab(container, ownerId, isOwner, logVis, viewerIsSub) {
+            container.innerHTML = '';
+            const note = (text) => {
+                const el = document.createElement('div');
+                el.style.cssText = 'font-family:Courier New,monospace; font-size:11px; color:#999; padding:20px 0; text-align:center;';
+                el.textContent = text;
+                container.appendChild(el);
+            };
+            if (isOwner) {
+                await renderUserBrandLogSection(container, ownerId, true, logVis);
+            } else if (logVis === 'public' || (logVis === 'subs' && (viewerIsSub || isAdmin()))) {
+                await renderUserBrandLogSection(container, ownerId, false, logVis);
+                if (!container.firstChild) note('nothing logged yet');
+            } else if (logVis === 'subs') {
+                note('♡ their brand log is for subscribers');
+            } else {
+                note('their brand log is private');
+            }
+        }
 
         async function renderCollectionsTab(container, ownerId, isOwner, ownerData, viewerIsSub) {
             container.innerHTML = '';
@@ -6907,12 +6942,14 @@ window.loadMyProfile = async function(addToHistory = true) {
                 if (visible.length === 0 && likeIds.length === 0) {
                     container.innerHTML = '<div style="font-family:Courier New,monospace; font-size:11px; color:#999; padding:20px 0;">nothing collected yet</div>';
                 }
-            } catch (e) { console.error('collections tab failed:', e); }
+                return visible.length + likeIds.length;
+            } catch (e) { console.error('collections tab failed:', e); return -1; }
         }
 
         // renders storefront sections in the owner's chosen order.
         // editing=true adds inline arrange controls (own profile edit mode).
         async function renderStoreSections(container, ownerId, isOwner, viewerIsSub, ownerData, editing = false) {
+            if (!container) return;
             try {
                 const showcases = await fetchUserShowcases(ownerId);
                 const layout = buildEffectiveLayout(ownerData.storeLayout, showcases);
@@ -6969,6 +7006,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                 }
                 for (let i = 0; i < layout.length; i++) {
                     const item = layout[i];
+                    if (item.id === 'brandlog') continue; // brand log has its own tab
                     if (editing && isOwner) {
                         const isAlbum = item.id.startsWith('showcase:');
                         const sc = isAlbum ? showcases.find(s => 'showcase:' + s.id === item.id) : null;
