@@ -177,6 +177,24 @@
             padding-left: 5px;
         }
 
+        /* Visitor view: a logged-out person who opened a curator's /u/ link sees just her page */
+        body.visitor-mode .menu-btn { visibility: hidden; }
+        body.visitor-mode .upload-tab,
+        body.visitor-mode .chat-tab,
+        body.visitor-mode .cabinet-tab,
+        body.visitor-mode .cabinet-drawer,
+        body.visitor-mode .chatbox { display: none !important; }
+        body.visitor-mode #pageTitle:empty { display: none; }
+        body.visitor-mode .header h1 { cursor: pointer; }
+        body.visitor-mode .container { padding-bottom: 64px; }
+        #visitorBar { display: none; }
+        body.visitor-mode #visitorBar {
+            display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+            background: #fff; border-top: 1px solid #000; padding: 12px 10px;
+            text-align: center; font-family: 'Courier New', Courier, monospace; font-size: 11px;
+            color: #0600ff; font-weight: bold; cursor: pointer;
+        }
+
         /* Image Grid */
         .image-grid {
             display: grid;
@@ -1315,6 +1333,7 @@
     </div>
 
     <!-- Upload Tab -->
+    <div id="visitorBar" onclick="openLoginModal()">✦ made on girlchan — make your own page →</div>
     <div class="upload-tab" onclick="openUploadModal()">+</div>
 
     <!-- Rules Tab -->
@@ -1785,6 +1804,14 @@ window.toggleVisitorView = function() {
             // /u/username inbound links land on that profile
             const uMatch = window.location.pathname.match(/^\/u\/([^\/]+)\/?$/);
             if (uMatch) { loadCollections(); } else { await loadCollections(); }
+            const siteTitle = document.querySelector('.header h1');
+            if (uMatch && !user) {
+                document.body.classList.add('visitor-mode');
+                if (siteTitle) { siteTitle.textContent = 'girlchan'; siteTitle.onclick = () => { window.location.href = '/'; }; }
+            } else {
+                document.body.classList.remove('visitor-mode');
+                if (siteTitle) { siteTitle.textContent = 'image board'; siteTitle.onclick = null; }
+            }
             if (uMatch) {
                 const wantedLower = decodeURIComponent(uMatch[1]).toLowerCase();
                 try {
@@ -3367,7 +3394,7 @@ async function deleteCollection(collectionId, collectionName) {
 
             // Update current context
             currentContext = { type: 'userProfile', id: userId, username: username };
-            document.getElementById('pageTitle').innerHTML = `/ ${username}'s profile`;
+            document.getElementById('pageTitle').innerHTML = document.body.classList.contains('visitor-mode') ? '' : `/ ${username}'s profile`;
 
             // Save current page to localStorage
             localStorage.setItem('currentPage', JSON.stringify({ type: 'userProfile', id: userId, username: username }));
