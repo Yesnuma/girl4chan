@@ -1,0 +1,193 @@
+// Text to Girlchan: receives texts sent to the Girlchan phone number (Telnyx webhook)
+// and turns a texted listing link into a find on the sender's profile.
+//
+//   "https://www.ebay.com/itm/123 #bags"  -> saved as a find, added to the Bags album
+//   "GC 482913"                           -> links this phone number to an account
+//
+// Nothing here runs until these are set in Netlify: TELNYX_PUBLIC_KEY, TELNYX_API_KEY,
+// TELNYX_NUMBER. Set SMS_FAILURE_REPLIES=off to stop the "couldn't add that" texts.
+// Phone numbers are stored only in the phoneNumbers collection, which must be closed to
+// the public in the Firestore rules before this is switched on.
+
+const crypto = require('crypto');
+const fetch = require('node-fetch');
+const admin = require('firebase-admin');
+
+if (!admin.apps.length) {
+    admin.initializeApp({
+        credential: admin.credential.cert({
+            projectId: process.env.FIREBASE_PROJECT_ID,
+            clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+            privateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+        })
+    });
+}
+const db = admin.firestore();
+const SITE = process.env.URL || 'https://girlchan.shopfinds.app';
+
+function rawBody(event) {
+    return event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : (event.body || '');
+}
+
+// Telnyx signs each webhook (ed25519 over "timestamp|body"); anything unsigned is ignored.
+function isFromTelnyx(event, body) {
+    try {
+        const pub = process.env.TELNYX_PUBLIC_KEY;
+        const headers = {};
+        Object.keys(event.headers || {}).forEach(k => { headers[k.toLowerCase()] = event.headers[k]; });
+        const sig = headers['telnyx-signature-ed25519'];
+        const ts = headers['telnyx-timestamp'];
+        if (!pub || !sig || !ts) return false;
+        if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+        const key = crypto.createPublicKey({
+            key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(pub, 'base64')]),
+            format: 'der', type: 'spki'
+        });
+        return crypto.verify(null, Buffer.from(ts + '|' + body), key, Buffer.from(sig, 'base64'));
+    } catch (e) {
+        return false;
+    }
+}
+
+async function reply(to, text, always) {
+    if (!always && String(process.env.SMS_FAILURE_REPLIES || '').toLowerCase() === 'off') return;
+    if (!process.env.TELNYX_API_KEY || !process.env.TELNYX_NUMBER) return;
+    try {
+        await fetch('https://api.telnyx.com/v2/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + process.env.TELNYX_API_KEY },
+            body: JSON.stringify({ from: process.env.TELNYX_NUMBER, to: to, text: text })
+        });
+    } catch (e) { console.error('reply failed:', e.message); }
+}
+
+async function callSite(fn, payload) {
+    const res = await fetch(SITE + '/.netlify/functions/' + fn, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    return res.json();
+}
+
+const albumKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+async function linkPhone(from, code) {
+    const ref = db.collection('phoneLinkCodes').doc(code);
+    const snap = await ref.get();
+    const data = snap.exists ? snap.data() : null;
+    const expires = data && data.expiresAt && data.expiresAt.toMillis ? data.expiresAt.toMillis() : 0;
+    if (!data || !data.uid || expires < Date.now()) {
+        await reply(from, "girlchan: that code didn't match or has expired. get a new one on your profile.");
+        return;
+    }
+    // one number per account: drop any older number for this account
+    const old = await db.collection('phoneNumbers').where('uid', '==', data.uid).get();
+    const batch = db.batch();
+    old.forEach(d => { if (d.id !== from) batch.delete(d.ref); });
+    batch.set(db.collection('phoneNumbers').doc(from), { uid: data.uid, linkedAt: new Date() });
+    batch.set(db.collection('users').doc(data.uid), { textingLinked: true }, { merge: true });
+    batch.delete(ref);
+    await batch.commit();
+}
+
+async function addFind(from, uid, text) {
+    const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+    if (!urlMatch) {
+        await reply(from, "girlchan: i didn't see a link in that text. send a listing link to add a find.");
+        return;
+    }
+    const url = urlMatch[0].replace(/[)\].,!?]+$/, '');
+    const hashtags = [...new Set((text.replace(urlMatch[0], ' ').match(/#[\p{L}\p{N}_-]+/gu) || []).map(h => h.slice(1)))];
+
+    let info = {};
+    try { info = await callSite('link-extractor', { url: url }); } catch (e) { info = { error: e.message }; }
+    const imageUrl = info && (info.image || info.imageUrl);
+    if (!imageUrl) {
+        await reply(from, "girlchan: couldn't add that link (no photo found, or the listing is gone).");
+        return;
+    }
+
+    const userSnap = await db.collection('users').doc(uid).get();
+    const campaignId = userSnap.exists ? (userSnap.data().ebayAffiliateCode || null) : null;
+    let link = (info && info._resolved) || url;
+    if (campaignId && /ebay\.(com|us)/i.test(link)) {
+        try { const u = new URL(link); u.searchParams.set('campid', campaignId); link = u.toString(); } catch (e) {}
+    }
+
+    const imageRef = await db.collection('images').add({
+        imageUrl: imageUrl, link: link, userId: uid, createdAt: new Date(),
+        tags: [], aiTags: [], source: 'text'
+    });
+
+    // albums named by hashtag; an unknown hashtag starts a new album
+    const albumRefs = [];
+    if (hashtags.length) {
+        const mine = await db.collection('showcases').where('ownerId', '==', uid).get();
+        for (const tag of hashtags) {
+            const match = mine.docs.find(d => albumKey(d.data().name) === albumKey(tag));
+            const slot = { imageId: imageRef.id, imageUrl: imageUrl, link: link, tags: [] };
+            if (match) {
+                const slots = (match.data().slots || []).filter(Boolean);
+                slots.unshift(slot);
+                await match.ref.update({ slots: slots });
+                albumRefs.push(match.ref);
+            } else {
+                const created = await db.collection('showcases').add({
+                    ownerId: uid, name: tag, cols: 3, rows: 4, fillTag: '',
+                    displayMode: 'grid', visibility: 'public', slots: [slot], createdAt: new Date()
+                });
+                albumRefs.push(created);
+            }
+        }
+    }
+
+    // AI tags last, so a slow tagger never loses the find
+    try {
+        const tagged = await callSite('ai-tagger', { image: imageUrl });
+        const tags = Array.isArray(tagged.tags) ? tagged.tags : [];
+        if (tags.length) {
+            await imageRef.update({ tags: tags, aiTags: tags });
+            for (const ref of albumRefs) {
+                const s = await ref.get();
+                const slots = (s.data().slots || []).map(sl => (sl && sl.imageId === imageRef.id) ? Object.assign({}, sl, { tags: tags }) : sl);
+                await ref.update({ slots: slots });
+            }
+        }
+    } catch (e) { console.error('tagging failed:', e.message); }
+}
+
+exports.handler = async (event) => {
+    if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method Not Allowed' };
+    const body = rawBody(event);
+    if (!isFromTelnyx(event, body)) { console.warn('ignored: not a signed Telnyx webhook'); return { statusCode: 401, body: 'unauthorized' }; }
+
+    let payload;
+    try {
+        const parsed = JSON.parse(body);
+        if (!parsed.data || parsed.data.event_type !== 'message.received') return { statusCode: 200, body: 'ignored' };
+        payload = parsed.data.payload || {};
+    } catch (e) { return { statusCode: 400, body: 'bad body' }; }
+
+    const from = payload.from && payload.from.phone_number;
+    const text = String(payload.text || '').trim();
+    if (!from) return { statusCode: 200, body: 'no sender' };
+
+    // handle each text once, even if the webhook is delivered twice
+    try { await db.collection('smsInbound').doc(String(payload.id || crypto.randomUUID())).create({ at: new Date() }); }
+    catch (e) { return { statusCode: 200, body: 'duplicate' }; }
+
+    try {
+        const code = text.match(/^gc[\s-]?(\d{6})$/i);
+        if (code) { await linkPhone(from, code[1]); return { statusCode: 200, body: 'ok' }; }
+
+        const phone = await db.collection('phoneNumbers').doc(from).get();
+        if (!phone.exists) {
+            await reply(from, 'girlchan: this number is not linked to an account yet. link it from your profile at girlchan.shopfinds.app to text your finds.', true);
+            return { statusCode: 200, body: 'unlinked' };
+        }
+        await addFind(from, phone.data().uid, text);
+    } catch (e) {
+        console.error('sms-inbound failed:', e);
+        await reply(from, "girlchan: something went wrong adding that. try again in a minute.");
+    }
+    return { statusCode: 200, body: 'ok' };
+};
