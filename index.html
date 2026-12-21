@@ -6768,12 +6768,12 @@ window.loadMyProfile = async function(addToHistory = true) {
             // tags stay tucked behind one button; tap it to open them and stack filters
             const wrap = document.createElement('div');
             wrap.id = 'profileTagChips';
-            wrap.style.cssText = 'padding:8px 16px 4px;';
+            wrap.style.cssText = 'padding:10px 16px 10px;';
             const bar = document.createElement('div');
             bar.style.cssText = 'display:flex; align-items:center; gap:14px; font-family:Courier New,monospace; font-size:11px;';
             const toggle = document.createElement('a');
             toggle.href = '#';
-            toggle.style.cssText = 'color:#0600ff; font-weight:bold; text-decoration:underline;';
+            toggle.style.cssText = 'display:inline-block; padding:9px 18px; border:1.5px solid #0600ff; border-radius:999px; background:#fff; color:#0600ff; font-size:13px; font-weight:bold; text-decoration:none;';
             const clear = document.createElement('a');
             clear.href = '#';
             clear.textContent = 'clear';
@@ -6787,7 +6787,9 @@ window.loadMyProfile = async function(addToHistory = true) {
             const active = new Set();
             let open = false;
             function refreshBar() {
-                toggle.textContent = 'search with tags' + (active.size ? ' (' + active.size + ')' : '') + (open ? ' ▴' : ' ▾');
+                toggle.textContent = '⌕ search with tags' + (active.size ? ' (' + active.size + ')' : '') + (open ? ' ▴' : ' ▾');
+                toggle.style.background = active.size ? '#0600ff' : '#fff';
+                toggle.style.color = active.size ? '#F9FF00' : '#0600ff';
                 clear.style.display = active.size ? '' : 'none';
                 row.style.display = open ? 'flex' : 'none';
             }
