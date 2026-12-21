@@ -4131,7 +4131,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                     const upgradeEl = document.createElement('div');
                     upgradeEl.style.cssText = 'margin-top:8px; padding:12px; border:2px dashed #0600ff; background:#fff; text-align:center; width:100%; max-width:280px; font-family:Courier New,monospace;';
                     upgradeEl.innerHTML = `
-                        <p style="font-size:11px; color:#333; margin-bottom:8px;">✦ unlock bio, likes, collections + more ✦</p>
+                        <p style="font-size:11px; color:#333; margin-bottom:8px;">✦ unlock bio, likes, albums + more ✦</p>
                         <button onclick="upgradeToPremium()" style="background:#0600ff; color:#fff; border:2px solid #000; padding:8px 20px; font-family:Courier New,monospace; font-size:11px; font-weight:bold; cursor:pointer; box-shadow:3px 3px 0 #000;">upgrade — $5/mo</button>
                        
                     `;
@@ -6765,10 +6765,33 @@ window.loadMyProfile = async function(addToHistory = true) {
             });
             const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 18);
             if (top.length === 0) return;
+            // tags stay tucked behind one button; tap it to open them and stack filters
+            const wrap = document.createElement('div');
+            wrap.id = 'profileTagChips';
+            wrap.style.cssText = 'padding:8px 16px 4px;';
+            const bar = document.createElement('div');
+            bar.style.cssText = 'display:flex; align-items:center; gap:14px; font-family:Courier New,monospace; font-size:11px;';
+            const toggle = document.createElement('a');
+            toggle.href = '#';
+            toggle.style.cssText = 'color:#0600ff; font-weight:bold; text-decoration:underline;';
+            const clear = document.createElement('a');
+            clear.href = '#';
+            clear.textContent = 'clear';
+            clear.style.cssText = 'color:#999; text-decoration:underline; display:none;';
+            bar.appendChild(toggle);
+            bar.appendChild(clear);
+            wrap.appendChild(bar);
             const row = document.createElement('div');
-            row.id = 'profileTagChips';
-            row.style.cssText = 'display:flex; flex-wrap:wrap; gap:5px; padding:8px 16px 4px;';
+            row.style.cssText = 'display:none; flex-wrap:wrap; gap:5px; padding-top:8px;';
+            wrap.appendChild(row);
             const active = new Set();
+            let open = false;
+            function refreshBar() {
+                toggle.textContent = 'search with tags' + (active.size ? ' (' + active.size + ')' : '') + (open ? ' ▴' : ' ▾');
+                clear.style.display = active.size ? '' : 'none';
+                row.style.display = open ? 'flex' : 'none';
+            }
+            toggle.onclick = (e) => { e.preventDefault(); open = !open; refreshBar(); };
             function applyFilter() {
                 gridEl.querySelectorAll('.image-item').forEach(el => {
                     if (active.size === 0) { el.style.display = ''; return; }
@@ -6790,14 +6813,23 @@ window.loadMyProfile = async function(addToHistory = true) {
                         chip.style.background = '#0600ff'; chip.style.color = '#F9FF00';
                     }
                     applyFilter();
+                    refreshBar();
                 };
                 row.appendChild(chip);
             });
-            gridEl.parentNode.insertBefore(row, gridEl);
-            return row;
+            clear.onclick = (e) => {
+                e.preventDefault();
+                active.clear();
+                row.querySelectorAll('span').forEach(c => { c.style.background = '#fff'; c.style.color = '#0600ff'; });
+                applyFilter();
+                refreshBar();
+            };
+            refreshBar();
+            gridEl.parentNode.insertBefore(wrap, gridEl);
+            return wrap;
         };
 
-        // ── PROFILE TABS: collections / brand log / everything ──
+        // ── PROFILE TABS: albums / everything / brand log ──
         // returns the album-arranging container when the owner is in edit mode, otherwise null
         window.buildProfileTabs = function(headerEl, ownerId, isOwner, ownerData, viewerIsSub) {
             ['profileTabRow', 'tabStorefront', 'tabCollections', 'tabLog'].forEach(id => {
@@ -6873,9 +6905,8 @@ window.loadMyProfile = async function(addToHistory = true) {
                 }
             }
 
-            const tabs = [['collections', 'collections']];
+            const tabs = [['collections', 'albums'], ['everything', 'everything']];
             if (showLogTab) tabs.push(['log', 'brand log']);
-            tabs.push(['everything', 'everything']);
             tabs.forEach(([id, label]) => {
                 const b = document.createElement('button');
                 b.dataset.tab = id;
