@@ -2834,6 +2834,12 @@ function showAllTagsModal(categorizedTags) {
         retagLink.style.cssText = 'color: #999; font-style: italic; font-size: 12px;';
         retagLink.onclick = (e) => { e.preventDefault(); window.retagUntagged(); };
         collectionsList.appendChild(retagLink);
+        const mergeLink = document.createElement('a');
+        mergeLink.href = '#';
+        mergeLink.textContent = '⚙ merge duplicate tags';
+        mergeLink.style.cssText = 'color: #999; font-style: italic; font-size: 12px;';
+        mergeLink.onclick = (e) => { e.preventDefault(); window.mergeDuplicateTags(); };
+        collectionsList.appendChild(mergeLink);
     }
     if (isAdmin()) {
         const usersLink = document.createElement('a');
@@ -9245,6 +9251,70 @@ document.getElementById('imageInput').addEventListener('change', function(e) {
                 await new Promise(r => setTimeout(r, 800));
             }
             alert('retagged ' + done + ' images' + (failed > 0 ? ' (' + failed + " couldn't be tagged)" : '') + ' ✓');
+        };
+
+        // Admin tool: find tags that are the same word spelled two ways (striped / stripes) and merge them
+        window.mergeDuplicateTags = async function() {
+            if (!isAdmin()) return;
+            const SYN = {
+                'striped': 'stripes', 'stripe': 'stripes',
+                'multicolor': 'multi-color', 'multicolored': 'multi-color', 'multi-colored': 'multi-color',
+                'camouflage': 'camo', 'embroidery': 'embroidered',
+                '2000s': '00s', '1990s': '90s', '1980s': '80s', '1970s': '70s',
+                'number': 'numbers', 'gray': 'grey', 'polka-dots': 'polka-dot',
+                'checked': 'checkered', 'checker': 'checkered',
+                'tops': 'top', 'bags': 'bag', 'hats': 'hat'
+            };
+            const stem = (tag) => {
+                let t = String(tag).toLowerCase().replace(/[^a-z0-9]/g, '');
+                for (const suf of ['es', 'ed', 's', 'e']) {
+                    if (t.endsWith(suf) && t.length - suf.length >= 4) { t = t.slice(0, -suf.length); break; }
+                }
+                return t;
+            };
+            const snap = await getDocs(collection(db, 'images'));
+            const counts = {};
+            const docs = [];
+            snap.forEach(d => {
+                const tags = Array.isArray(d.data().tags) ? d.data().tags : [];
+                docs.push({ id: d.id, tags: tags, aiTags: Array.isArray(d.data().aiTags) ? d.data().aiTags : null });
+                tags.forEach(t => { counts[t] = (counts[t] || 0) + 1; });
+            });
+            // group spellings; size tags (size-s, size-6) are left alone
+            const rename = {};
+            const groups = {};
+            Object.keys(counts).forEach(t => {
+                if (/^size-/.test(t)) return;
+                const target = SYN[t.toLowerCase()];
+                if (target && target !== t) { rename[t] = target; return; }
+                const k = stem(t);
+                (groups[k] = groups[k] || []).push(t);
+            });
+            Object.values(groups).forEach(list => {
+                if (list.length < 2) return;
+                const keep = list.slice().sort((a, b) => counts[b] - counts[a])[0];
+                list.forEach(t => { if (t !== keep) rename[t] = keep; });
+            });
+            const pairs = Object.keys(rename).sort((a, b) => counts[b] - counts[a]);
+            if (pairs.length === 0) { alert('no duplicate tags found ✓'); return; }
+            const lines = pairs.slice(0, 30).map(t => t + ' (' + counts[t] + ') → ' + rename[t]);
+            if (!confirm('merge these tags?\n\n' + lines.join('\n') + (pairs.length > 30 ? '\n…and ' + (pairs.length - 30) + ' more' : '') + '\n\nread the list first — cancel if any pair looks wrong.')) return;
+            const fix = (arr) => {
+                const out = [];
+                arr.forEach(t => { const n = rename[t] || t; if (!out.includes(n)) out.push(n); });
+                return out;
+            };
+            let changed = 0, failed = 0;
+            for (const d of docs) {
+                if (!d.tags.some(t => rename[t])) continue;
+                try {
+                    const update = { tags: fix(d.tags) };
+                    if (d.aiTags) update.aiTags = fix(d.aiTags);
+                    await updateDoc(doc(db, 'images', d.id), update);
+                    changed++;
+                } catch (e) { failed++; }
+            }
+            alert('merged ' + pairs.length + ' duplicate tags across ' + changed + ' finds' + (failed ? ' (' + failed + ' failed)' : '') + ' ✓');
         };
 
        // Handle image upload WITH AI TAGGING
