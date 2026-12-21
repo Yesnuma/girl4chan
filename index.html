@@ -6612,6 +6612,77 @@ window.loadMyProfile = async function(addToHistory = true) {
             return wrap;
         }
 
+        // hold-and-drag reordering for a grid of cells. touch: hold ~0.4s then drag; mouse: just drag.
+        function enableReorder(grid, selector, onDone) {
+            let drag = null, pending = null, timer = null, sx = 0, sy = 0, moved = false;
+            const begin = (cell) => {
+                drag = cell; moved = false;
+                cell.style.transition = 'none';
+                cell.style.opacity = '0.75';
+                cell.style.zIndex = '1000';
+                cell.style.transform = 'scale(0.95)';
+                if (navigator.vibrate) navigator.vibrate(30);
+            };
+            const moveTo = (x, y) => {
+                if (!drag) return;
+                moved = true;
+                drag.style.transform = 'translate(' + (x - sx) + 'px,' + (y - sy) + 'px) scale(0.95)';
+                drag.style.pointerEvents = 'none';
+                const under = document.elementFromPoint(x, y);
+                drag.style.pointerEvents = '';
+                const target = under && under.closest ? under.closest(selector) : null;
+                if (target && target !== drag && target.parentNode === grid) {
+                    const cells = Array.from(grid.querySelectorAll(selector));
+                    const forward = cells.indexOf(drag) < cells.indexOf(target);
+                    const keep = drag.style.transform;
+                    drag.style.transform = '';
+                    const before = drag.getBoundingClientRect();
+                    grid.insertBefore(drag, forward ? target.nextSibling : target);
+                    const after = drag.getBoundingClientRect();
+                    sx += after.left - before.left;
+                    sy += after.top - before.top;
+                    drag.style.transform = 'translate(' + (x - sx) + 'px,' + (y - sy) + 'px) scale(0.95)';
+                }
+            };
+            const finish = () => {
+                if (timer) { clearTimeout(timer); timer = null; }
+                pending = null;
+                if (!drag) return;
+                const cell = drag; drag = null;
+                cell.style.transform = ''; cell.style.opacity = ''; cell.style.zIndex = ''; cell.style.transition = '';
+                grid._dragAt = Date.now();
+                if (moved) onDone();
+            };
+            grid.addEventListener('touchstart', (e) => {
+                const cell = e.target.closest ? e.target.closest(selector) : null;
+                if (!cell || cell.parentNode !== grid || e.touches.length !== 1) return;
+                const t = e.touches[0];
+                sx = t.clientX; sy = t.clientY; pending = cell;
+                timer = setTimeout(() => { timer = null; if (pending) begin(pending); }, 400);
+            }, { passive: true });
+            grid.addEventListener('touchmove', (e) => {
+                const t = e.touches[0];
+                if (drag) { e.preventDefault(); moveTo(t.clientX, t.clientY); return; }
+                if (timer && (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10)) { clearTimeout(timer); timer = null; pending = null; }
+            }, { passive: false });
+            grid.addEventListener('touchend', finish);
+            grid.addEventListener('touchcancel', finish);
+            grid.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest(selector)) e.preventDefault(); });
+            grid.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return;
+                const cell = e.target.closest ? e.target.closest(selector) : null;
+                if (!cell || cell.parentNode !== grid) return;
+                sx = e.clientX; sy = e.clientY; pending = cell;
+                const onMove = (ev) => {
+                    if (!drag && pending && (Math.abs(ev.clientX - sx) > 6 || Math.abs(ev.clientY - sy) > 6)) begin(pending);
+                    if (drag) { ev.preventDefault(); moveTo(ev.clientX, ev.clientY); }
+                };
+                const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); finish(); };
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+            });
+        }
+
         // an album opened as its own page (from a cover card)
         async function loadShowcasePage(scId, name, addToHistory = true) {
             clearProfileWallpaper();
@@ -6652,6 +6723,9 @@ window.loadMyProfile = async function(addToHistory = true) {
                     const rmBtn = document.createElement('button');
                     rmBtn.textContent = 'remove finds';
                     rmBtn.style.cssText = 'width:auto; margin:0; background:#fff; border:1.5px solid #999; color:#666; font-family:Courier New,monospace; font-size:11px; padding:6px 14px; cursor:pointer;';
+                    const hint = document.createElement('div');
+                    hint.style.cssText = 'grid-column:1 / -1; font-family:Courier New,monospace; font-size:10px; color:#999; padding:0 2px 10px;';
+                    hint.textContent = 'hold a photo and drag to reorder — the first nine show on your profile';
                     rmBtn.onclick = () => {
                         removeMode = !removeMode;
                         rmBtn.textContent = removeMode ? '✓ done removing' : 'remove finds';
@@ -6661,18 +6735,38 @@ window.loadMyProfile = async function(addToHistory = true) {
                     };
                     bar.appendChild(rmBtn);
                     grid.appendChild(bar);
+                    grid.appendChild(hint);
+                    if (!grid._albumReorder) {
+                        grid._albumReorder = true;
+                        enableReorder(grid, '.alb-cell', async () => {
+                            if (currentContext.type !== 'album') return;
+                            const albumId = currentContext.id;
+                            try {
+                                const order = Array.from(grid.querySelectorAll('.alb-cell')).map(c => c.dataset.imageId);
+                                const cur = await getDoc(doc(db, 'showcases', albumId));
+                                const slots = (cur.data().slots || []).filter(Boolean);
+                                const byId = {};
+                                slots.forEach(sl => { byId[sl.imageId] = sl; });
+                                const next = order.map(id => byId[id]).filter(Boolean);
+                                slots.forEach(sl => { if (!order.includes(sl.imageId)) next.push(sl); });
+                                await updateDoc(doc(db, 'showcases', albumId), { slots: next });
+                            } catch (e) { console.error('album reorder failed:', e); }
+                        });
+                    }
                 }
 
                 (scData.slots || []).filter(Boolean).forEach(slot => {
                     const cell = document.createElement('div');
-                    cell.style.cssText = 'position:relative;';
+                    if (isOwner) { cell.className = 'alb-cell'; cell.dataset.imageId = slot.imageId; }
+                    cell.style.cssText = 'position:relative; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;';
                     const img = document.createElement('img');
                     img.src = slot.imageUrl;
                     img.alt = '';
                     img.draggable = false;
-                    img.style.cssText = 'width:100%; aspect-ratio:3/4; object-fit:cover; display:block; cursor:pointer; background:#ddd;';
+                    img.style.cssText = 'width:100%; aspect-ratio:3/4; object-fit:cover; display:block; cursor:pointer; background:#ddd; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;';
                     img.onclick = () => {
                         if (removeMode) return;
+                        if (Date.now() - (grid._dragAt || 0) < 500) return; // just finished dragging
                         openImageDetail(slot.imageId, slot.imageUrl, slot.link || '', slot.tags || []);
                     };
                     cell.appendChild(img);
@@ -8482,9 +8576,9 @@ window.loadMyProfile = async function(addToHistory = true) {
                     feedbackTimer = setTimeout(() => {
                         item.style.transform = 'scale(0.95)';
                         item.style.transition = 'transform 0.1s ease';
-                    }, 800);
+                    }, 300);
                     
-                    // Start drag at 1 second
+                    // Start drag after a short hold
                     holdTimer = setTimeout(() => {
                         isDragging = true;
                         item.classList.add('dragging');
@@ -8494,7 +8588,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                         if (navigator.vibrate) {
                             navigator.vibrate(50);
                         }
-                    }, 1000);
+                    }, 450);
                 }
                 
                 // Detect which area - corners or center
