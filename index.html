@@ -6871,10 +6871,11 @@ window.loadMyProfile = async function(addToHistory = true) {
             bar.appendChild(clear);
             wrap.appendChild(bar);
             const row = document.createElement('div');
-            row.style.cssText = 'display:none; flex-wrap:wrap; gap:5px; padding-top:8px;';
+            row.style.cssText = 'display:none; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; gap:6px; padding:10px 16px 2px; margin:0 -16px;';
             wrap.appendChild(row);
             const active = new Set();
             let open = false;
+            let showAllTags = false;
             function refreshBar() {
                 toggle.textContent = '⌕ search with tags' + (active.size ? ' (' + active.size + ')' : '') + (open ? ' ▴' : ' ▾');
                 toggle.style.background = active.size ? '#0600ff' : '#fff';
@@ -6903,9 +6904,10 @@ window.loadMyProfile = async function(addToHistory = true) {
                     if (![...active].every(a => tags.includes(a))) return;
                     new Set(tags).forEach(t => { if (!active.has(t)) left[t] = (left[t] || 0) + 1; });
                 });
+                const pill = 'flex:0 0 auto; padding:6px 12px; border-radius:999px; font-family:Courier New,monospace; font-size:11px; cursor:pointer; white-space:nowrap; ';
                 const makeChip = (tag, label, on) => {
                     const chip = document.createElement('span');
-                    chip.style.cssText = 'padding:4px 9px; font-family:Courier New,monospace; font-size:10px; cursor:pointer; border:1.5px solid #0600ff; background:' + (on ? '#0600ff' : '#fff') + '; color:' + (on ? '#F9FF00' : '#0600ff') + ';';
+                    chip.style.cssText = pill + 'border:1px solid #0600ff; background:' + (on ? '#0600ff' : '#fff') + '; color:' + (on ? '#F9FF00' : '#0600ff') + ';';
                     chip.textContent = label;
                     chip.onclick = () => {
                         if (active.has(tag)) active.delete(tag); else active.add(tag);
@@ -6916,7 +6918,17 @@ window.loadMyProfile = async function(addToHistory = true) {
                     row.appendChild(chip);
                 };
                 [...active].forEach(tag => makeChip(tag, tag + ' ×', true));
-                Object.entries(left).sort((x, y) => y[1] - x[1]).slice(0, 18).forEach(([tag, n]) => makeChip(tag, tag + ' (' + n + ')', false));
+                const rest = Object.entries(left).sort((x, y) => y[1] - x[1]);
+                (showAllTags ? rest : rest.slice(0, 18)).forEach(([tag, n]) => makeChip(tag, tag + ' (' + n + ')', false));
+                // one sideways-scrolling row by default; "all tags" opens the full list
+                row.style.flexWrap = showAllTags ? 'wrap' : 'nowrap';
+                if (rest.length > 18) {
+                    const more = document.createElement('span');
+                    more.style.cssText = pill + 'border:1px dashed #999; background:#fff; color:#666;';
+                    more.textContent = showAllTags ? 'fewer tags' : '+ all tags (' + rest.length + ')';
+                    more.onclick = () => { showAllTags = !showAllTags; renderChips(); };
+                    row.appendChild(more);
+                }
             }
             renderChips();
             clear.onclick = (e) => {
