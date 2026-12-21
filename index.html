@@ -3452,7 +3452,7 @@ async function deleteCollection(collectionId, collectionName) {
                 shuffleBtn.href = '/outfit.html?u=' + userId;
                 shuffleBtn.textContent = '✦ shuffle their closet';
                 shuffleBtn.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; line-height:1; background:#fff; border:1px solid #0600ff; color:#0600ff; font-family:Courier New,monospace; font-size:11px; padding:9px 12px; text-decoration:none; cursor:pointer;';
-                btnRow.appendChild(shuffleBtn);
+                // shuffle now lives on the everything tab (see buildProfileTabs)
 
                 header.appendChild(btnRow);
 
@@ -4081,7 +4081,8 @@ window.loadMyProfile = async function(addToHistory = true) {
                 myShuffle.href = '/outfit.html';
                 myShuffle.textContent = '✦ shuffle my closet';
                 myShuffle.style.cssText = 'display:inline-block; background:#fff; border:1px solid #0600ff; color:#0600ff; font-family:Courier New,monospace; font-size:11px; padding:4px 12px; text-decoration:none; cursor:pointer; margin-bottom:6px;';
-                profileHeader.appendChild(myShuffle);
+                // with tabs, shuffle lives on the everything tab; free profiles (no tabs) keep it here
+                if (!(window.isPremium === true || isAdmin())) profileHeader.appendChild(myShuffle);
 
                 
                 
@@ -4140,20 +4141,8 @@ window.loadMyProfile = async function(addToHistory = true) {
                 
                 grid.parentNode.insertBefore(profileHeader, grid);
                 if (window.isPremium === true || isAdmin()) {
-                    // edit toggle lives above the tabs
-                    const editBtn = document.createElement('button');
+                    // the edit link lives inside the albums tab now
                     window._profileEditing = window._profileEditing === true;
-                    editBtn.textContent = window._profileEditing ? '✓ done editing' : 'edit my albums ✎';
-                    editBtn.style.cssText = 'display:inline-block; width:auto; margin:6px 0 0; background:' + (window._profileEditing ? '#0600ff' : '#fff') + '; border:1px solid #0600ff; color:' + (window._profileEditing ? '#F9FF00' : '#0600ff') + '; font-family:Courier New,monospace; font-size:11px; padding:4px 12px; cursor:pointer;';
-                    editBtn.onclick = () => { window._profileEditing = !window._profileEditing; loadMyProfile(false); };
-                    profileHeader.appendChild(editBtn);
-                    if (window._profileEditing) {
-                        const wallsBtn = document.createElement('button');
-                        wallsBtn.textContent = '🏪 walls & headline';
-                        wallsBtn.style.cssText = 'display:inline-block; width:auto; margin:6px 0 0 8px; background:#fff; border:1px solid #ff007a; color:#ff007a; font-family:Courier New,monospace; font-size:11px; padding:4px 12px; cursor:pointer;';
-                        wallsBtn.onclick = () => window.openStorefrontEditor();
-                        profileHeader.appendChild(wallsBtn);
-                    }
                     const tab1 = window.buildProfileTabs(profileHeader, auth.currentUser.uid, true, userData, false);
                     renderStoreSections(tab1, auth.currentUser.uid, true, false, userData, window._profileEditing === true);
                 }
@@ -6845,7 +6834,7 @@ window.loadMyProfile = async function(addToHistory = true) {
 
             const tabRow = document.createElement('div');
             tabRow.id = 'profileTabRow';
-            tabRow.style.cssText = 'display:flex; width:100%; border-bottom:2px solid #0600ff; margin-top:14px; position:relative; z-index:30;';
+            tabRow.style.cssText = 'display:flex; justify-content:center; gap:28px; width:100%; margin-top:18px; position:relative; z-index:30;';
             headerEl.appendChild(tabRow);
 
             const tCol = document.createElement('div');
@@ -6857,7 +6846,22 @@ window.loadMyProfile = async function(addToHistory = true) {
             const tArrange = document.createElement('div');
             tArrange.id = 'tabStorefront';
             tArrange.style.cssText = 'width:100%;';
-            if (editing) tCol.appendChild(tArrange);
+            if (editing) {
+                const editBar = document.createElement('div');
+                editBar.style.cssText = 'display:flex; gap:8px; margin-top:14px; font-family:Courier New,monospace;';
+                const done = document.createElement('button');
+                done.textContent = '✓ done editing';
+                done.style.cssText = 'width:auto; margin:0; background:#0600ff; border:1px solid #0600ff; color:#F9FF00; font-family:Courier New,monospace; font-size:11px; padding:6px 14px; cursor:pointer;';
+                done.onclick = () => { window._profileEditing = false; loadMyProfile(false); };
+                editBar.appendChild(done);
+                const walls = document.createElement('button');
+                walls.textContent = '🏪 walls & headline';
+                walls.style.cssText = 'width:auto; margin:0; background:#fff; border:1px solid #ff007a; color:#ff007a; font-family:Courier New,monospace; font-size:11px; padding:6px 14px; cursor:pointer;';
+                walls.onclick = () => window.openStorefrontEditor();
+                editBar.appendChild(walls);
+                tCol.appendChild(editBar);
+                tCol.appendChild(tArrange);
+            }
 
             const tCovers = document.createElement('div');
             tCovers.style.cssText = 'width:100%;';
@@ -6876,8 +6880,8 @@ window.loadMyProfile = async function(addToHistory = true) {
                 window._profileTabOwner = ownerId;
                 tabRow.querySelectorAll('button').forEach(b => {
                     const active = b.dataset.tab === which;
-                    b.style.background = active ? '#0600ff' : '#fff';
-                    b.style.color = active ? '#F9FF00' : '#0600ff';
+                    b.style.color = active ? '#000' : '#999';
+                    b.style.borderBottomColor = active ? '#0600ff' : 'transparent';
                 });
                 tCol.style.display = which === 'collections' ? 'block' : 'none';
                 tLog.style.display = which === 'log' ? 'block' : 'none';
@@ -6893,6 +6897,17 @@ window.loadMyProfile = async function(addToHistory = true) {
                     window.buildProfileTagChips(g);
                 } else if (tc) {
                     tc.style.display = showAll ? '' : 'none';
+                }
+                if (showAll) {
+                    const bar = document.getElementById('profileTagChips');
+                    if (bar && bar.firstChild && !bar.querySelector('.gc-shuffle')) {
+                        const sh = document.createElement('a');
+                        sh.className = 'gc-shuffle';
+                        sh.href = isOwner ? '/outfit.html' : '/outfit.html?u=' + ownerId;
+                        sh.textContent = isOwner ? '✦ shuffle my closet' : '✦ shuffle their closet';
+                        sh.style.cssText = 'margin-left:auto; color:#0600ff; font-size:11px; text-decoration:underline; white-space:nowrap;';
+                        bar.firstChild.appendChild(sh);
+                    }
                 }
                 if (which === 'collections' && !collectionsRendered && !editing) {
                     collectionsRendered = true;
@@ -6913,11 +6928,10 @@ window.loadMyProfile = async function(addToHistory = true) {
                 const b = document.createElement('button');
                 b.dataset.tab = id;
                 b.textContent = label;
-                b.style.cssText = 'flex:1; padding:10px 4px; background:#fff; color:#0600ff; border:none; border-right:1px solid #0600ff; font-family:Courier New,monospace; font-size:11px; font-weight:bold; cursor:pointer;';
+                b.style.cssText = 'flex:0 0 auto; width:auto; margin:0; padding:6px 1px; background:none; color:#999; border:none; border-bottom:2px solid transparent; border-radius:0; font-family:Courier New,monospace; font-size:14px; font-weight:bold; cursor:pointer;';
                 b.onclick = () => setTab(id);
                 tabRow.appendChild(b);
             });
-            tabRow.lastChild.style.borderRight = 'none';
 
             // stay on the tab they were on when the same profile re-renders
             const remembered = window._profileTabOwner === ownerId ? window._profileTab : null;
@@ -6956,11 +6970,21 @@ window.loadMyProfile = async function(addToHistory = true) {
                     return isOwner || isAdmin() || vis === 'public' || (vis === 'subs' && viewerIsSub);
                 }).filter(sc => isOwner || (sc.data.slots || []).filter(Boolean).length > 0);
                 if (isOwner) {
-                    const addBtn = document.createElement('button');
+                    const ownerBar = document.createElement('div');
+                    ownerBar.style.cssText = 'display:flex; align-items:center; justify-content:space-between; width:100%; margin:14px 0 0; font-family:Courier New,monospace; font-size:11px;';
+                    const addBtn = document.createElement('a');
+                    addBtn.href = '#';
                     addBtn.textContent = '＋ new album';
-                    addBtn.style.cssText = 'display:block; margin:14px 0 0; background:#fff; border:1px dashed #0600ff; color:#0600ff; font-family:Courier New,monospace; font-size:11px; font-weight:bold; padding:8px 14px; cursor:pointer;';
-                    addBtn.onclick = () => window.openAlbumCreator();
-                    container.appendChild(addBtn);
+                    addBtn.style.cssText = 'color:#0600ff; font-weight:bold; text-decoration:none;';
+                    addBtn.onclick = (e) => { e.preventDefault(); window.openAlbumCreator(); };
+                    ownerBar.appendChild(addBtn);
+                    const editLink = document.createElement('a');
+                    editLink.href = '#';
+                    editLink.textContent = 'edit ✎';
+                    editLink.style.cssText = 'color:#999; text-decoration:underline;';
+                    editLink.onclick = (e) => { e.preventDefault(); window._profileEditing = true; loadMyProfile(false); };
+                    ownerBar.appendChild(editLink);
+                    container.appendChild(ownerBar);
                 }
                 visible.forEach(sc => {
                     const filled = (sc.data.slots || []).filter(Boolean);
@@ -6982,7 +7006,7 @@ window.loadMyProfile = async function(addToHistory = true) {
                     if (filled.length === 0) {
                         const empty = document.createElement('div');
                         empty.style.cssText = 'font-family:Courier New,monospace; font-size:10px; color:#999; padding:2px 0 6px; text-align:left;';
-                        empty.textContent = 'empty — tap "edit my albums" to fill it';
+                        empty.textContent = 'empty — tap "edit" to fill it';
                         container.appendChild(empty);
                         return;
                     }
