@@ -6791,28 +6791,39 @@ window.loadMyProfile = async function(addToHistory = true) {
                     el.style.display = [...active].every(a => tags.includes(a)) ? '' : 'none';
                 });
             }
-            top.forEach(([tag, n]) => {
-                const chip = document.createElement('span');
-                chip.style.cssText = 'padding:4px 9px; font-family:Courier New,monospace; font-size:10px; cursor:pointer; border:1.5px solid #0600ff; background:#fff; color:#0600ff;';
-                chip.textContent = tag + ' (' + n + ')';
-                chip.onclick = () => {
-                    if (active.has(tag)) {
-                        active.delete(tag);
-                        chip.style.background = '#fff'; chip.style.color = '#0600ff';
-                    } else {
-                        active.add(tag);
-                        chip.style.background = '#0600ff'; chip.style.color = '#F9FF00';
-                    }
-                    applyFilter();
-                    refreshBar();
+            // the tag list narrows as you stack: after a pick, only tags that still have matches are offered
+            function itemTags(el) {
+                try { return JSON.parse(el.dataset.tags || '[]').map(t => String(t).toLowerCase()); } catch (e) { return []; }
+            }
+            function renderChips() {
+                row.innerHTML = '';
+                const left = {};
+                gridEl.querySelectorAll('.image-item').forEach(el => {
+                    const tags = itemTags(el);
+                    if (![...active].every(a => tags.includes(a))) return;
+                    new Set(tags).forEach(t => { if (!active.has(t)) left[t] = (left[t] || 0) + 1; });
+                });
+                const makeChip = (tag, label, on) => {
+                    const chip = document.createElement('span');
+                    chip.style.cssText = 'padding:4px 9px; font-family:Courier New,monospace; font-size:10px; cursor:pointer; border:1.5px solid #0600ff; background:' + (on ? '#0600ff' : '#fff') + '; color:' + (on ? '#F9FF00' : '#0600ff') + ';';
+                    chip.textContent = label;
+                    chip.onclick = () => {
+                        if (active.has(tag)) active.delete(tag); else active.add(tag);
+                        applyFilter();
+                        renderChips();
+                        refreshBar();
+                    };
+                    row.appendChild(chip);
                 };
-                row.appendChild(chip);
-            });
+                [...active].forEach(tag => makeChip(tag, tag + ' ×', true));
+                Object.entries(left).sort((x, y) => y[1] - x[1]).slice(0, 18).forEach(([tag, n]) => makeChip(tag, tag + ' (' + n + ')', false));
+            }
+            renderChips();
             clear.onclick = (e) => {
                 e.preventDefault();
                 active.clear();
-                row.querySelectorAll('span').forEach(c => { c.style.background = '#fff'; c.style.color = '#0600ff'; });
                 applyFilter();
+                renderChips();
                 refreshBar();
             };
             refreshBar();
