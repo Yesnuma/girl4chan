@@ -4,8 +4,15 @@
 //   "https://www.ebay.com/itm/123 #bags"  -> saved as a find, added to the Bags album
 //   "GC 482913"                           -> links this phone number to an account
 //
+// Texting is a premium perk: only numbers linked to a premium account can save finds.
+// Texts from unlinked numbers, and texts with no link to an approved shopping site, are
+// ignored without a reply, so junk never costs more than the one incoming text.
+//
 // Nothing here runs until these are set in Netlify: TELNYX_PUBLIC_KEY, TELNYX_API_KEY,
-// TELNYX_NUMBER. Set SMS_FAILURE_REPLIES=off to stop the "couldn't add that" texts.
+// TELNYX_NUMBER. Optional settings:
+//   SMS_FAILURE_REPLIES=off     stop the "that link didn't go through" texts
+//   SMS_REPLY_DAILY_LIMIT=20    most replies one phone number can get per day (default 20)
+//   SMS_WELCOME=off             skip the one-time welcome when a phone is linked
 // Phone numbers are stored only in the phoneNumbers collection, which must be closed to
 // the public in the Firestore rules before this is switched on.
 
@@ -49,9 +56,56 @@ function isFromTelnyx(event, body) {
     }
 }
 
+// Shopping sites a texted link may come from (their short share links included).
+const ALLOWED_HOSTS = [
+    'ebay.com', 'ebay.us', 'ebay.ca', 'ebay.co.uk',
+    'poshmark.com', 'posh.mk',
+    'vinted.com', 'vinted.co.uk',
+    'etsy.com', 'etsy.me',
+    'depop.com', 'depop.app.link',
+    'mercari.com', 'merc.li',
+    'grailed.com',
+    'therealreal.com',
+    'vestiairecollective.com'
+];
+function isAllowedLink(url) {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return ALLOWED_HOSTS.some(h => host === h || host.endsWith('.' + h));
+    } catch (e) { return false; }
+}
+
+const WELCOME = "welcome to girlchan direct msg! save this number and text us the links to your finds for a quick, easy way to upload straight to girlchan. want it directly in an album? end with # and the album name, like #bags or #coquette. no album by that name? we'll make one. reply HELP for help or STOP to leave. msg & data rates may apply";
+const MSG = {
+    linkFailed: "girlchan direct msg: that link didn't go through. the listing might be gone or we couldn't find a photo. try another one! reply STOP to leave",
+    badCode: "girlchan direct msg: that code didn't match or it expired. grab a new one on your profile. reply STOP to leave",
+    notPremium: "girlchan direct msg: texting your finds is a premium perk. you can upgrade on your profile at girlchan.shopfinds.app. reply STOP to leave",
+    oops: "girlchan direct msg: something went wrong on our end saving that. try again in a minute. reply STOP to leave"
+};
+
+// A cap on replies per phone number per day, so nothing can loop or run up a bill.
+// The number itself is not stored here, only a scrambled version of it.
+async function underReplyLimit(to) {
+    const limit = parseInt(process.env.SMS_REPLY_DAILY_LIMIT || '20', 10);
+    if (!(limit > 0)) return true;
+    const day = new Date().toISOString().slice(0, 10);
+    const id = crypto.createHash('sha256').update(to).digest('hex').slice(0, 24) + '_' + day;
+    const ref = db.collection('smsReplies').doc(id);
+    try {
+        return await db.runTransaction(async (t) => {
+            const snap = await t.get(ref);
+            const count = snap.exists ? (snap.data().count || 0) : 0;
+            if (count >= limit) return false;
+            t.set(ref, { count: count + 1, day: day }, { merge: true });
+            return true;
+        });
+    } catch (e) { console.error('reply limit check failed:', e.message); return false; }
+}
+
 async function reply(to, text, always) {
     if (!always && String(process.env.SMS_FAILURE_REPLIES || '').toLowerCase() === 'off') return;
     if (!process.env.TELNYX_API_KEY || !process.env.TELNYX_NUMBER) return;
+    if (!(await underReplyLimit(to))) { console.warn('reply skipped: daily limit reached'); return; }
     try {
         await fetch('https://api.telnyx.com/v2/messages', {
             method: 'POST',
@@ -70,15 +124,26 @@ async function callSite(fn, payload) {
 
 const albumKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+async function isPremium(uid) {
+    const snap = await db.collection('users').doc(uid).get();
+    return snap.exists && snap.data().premium === true;
+}
+
 async function linkPhone(from, code) {
     const ref = db.collection('phoneLinkCodes').doc(code);
     const snap = await ref.get();
     const data = snap.exists ? snap.data() : null;
     const expires = data && data.expiresAt && data.expiresAt.toMillis ? data.expiresAt.toMillis() : 0;
     if (!data || !data.uid || expires < Date.now()) {
-        await reply(from, "girlchan: that code didn't match or has expired. get a new one on your profile.");
+        await reply(from, MSG.badCode);
         return;
     }
+    if (!(await isPremium(data.uid))) {
+        await reply(from, MSG.notPremium);
+        return;
+    }
+    const already = await db.collection('phoneNumbers').doc(from).get();
+    const firstTime = !(already.exists && already.data().uid === data.uid);
     // one number per account: drop any older number for this account
     const old = await db.collection('phoneNumbers').where('uid', '==', data.uid).get();
     const batch = db.batch();
@@ -87,23 +152,25 @@ async function linkPhone(from, code) {
     batch.set(db.collection('users').doc(data.uid), { textingLinked: true }, { merge: true });
     batch.delete(ref);
     await batch.commit();
+    if (firstTime && String(process.env.SMS_WELCOME || '').toLowerCase() !== 'off') await reply(from, WELCOME, true);
 }
 
 async function addFind(from, uid, text) {
-    const urlMatch = text.match(/https?:\/\/[^\s]+/i);
-    if (!urlMatch) {
-        await reply(from, "girlchan: i didn't see a link in that text. send a listing link to add a find.");
-        return;
-    }
-    const url = urlMatch[0].replace(/[)\].,!?]+$/, '');
-    const hashtags = [...new Set((text.replace(urlMatch[0], ' ').match(/#[\p{L}\p{N}_-]+/gu) || []).map(h => h.slice(1)))];
+    // first link from an approved shopping site; anything else is ignored without a reply
+    const urlMatch = (text.match(/https?:\/\/[^\s]+/gi) || [])
+        .map(raw => ({ raw: raw, url: raw.replace(/[)\].,!?]+$/, '') }))
+        .find(m => isAllowedLink(m.url));
+    if (!urlMatch) return 'ignored';
+    if (!(await isPremium(uid))) { await reply(from, MSG.notPremium); return 'not-premium'; }
+    const url = urlMatch.url;
+    const hashtags = [...new Set((text.replace(urlMatch.raw, ' ').match(/#[\p{L}\p{N}_-]+/gu) || []).map(h => h.slice(1)))];
 
     let info = {};
     try { info = await callSite('link-extractor', { url: url }); } catch (e) { info = { error: e.message }; }
     const imageUrl = info && (info.image || info.imageUrl);
     if (!imageUrl) {
-        await reply(from, "girlchan: couldn't add that link (no photo found, or the listing is gone).");
-        return;
+        await reply(from, MSG.linkFailed);
+        return 'link-failed';
     }
 
     const userSnap = await db.collection('users').doc(uid).get();
@@ -153,6 +220,7 @@ async function addFind(from, uid, text) {
             }
         }
     } catch (e) { console.error('tagging failed:', e.message); }
+    return 'saved';
 }
 
 exports.handler = async (event) => {
@@ -180,14 +248,13 @@ exports.handler = async (event) => {
         if (code) { await linkPhone(from, code[1]); return { statusCode: 200, body: 'ok' }; }
 
         const phone = await db.collection('phoneNumbers').doc(from).get();
-        if (!phone.exists) {
-            await reply(from, 'girlchan: this number is not linked to an account yet. link it from your profile at girlchan.shopfinds.app to text your finds.', true);
-            return { statusCode: 200, body: 'unlinked' };
-        }
-        await addFind(from, phone.data().uid, text);
+        // numbers that aren't linked to an account are ignored, with no reply
+        if (!phone.exists) return { statusCode: 200, body: 'unlinked' };
+        const outcome = await addFind(from, phone.data().uid, text);
+        console.log('text handled:', outcome);
     } catch (e) {
         console.error('sms-inbound failed:', e);
-        await reply(from, "girlchan: something went wrong adding that. try again in a minute.");
+        await reply(from, MSG.oops);
     }
     return { statusCode: 200, body: 'ok' };
 };
