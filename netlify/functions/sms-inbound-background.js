@@ -161,7 +161,16 @@ async function addFind(from, uid, text) {
         .map(raw => ({ raw: raw, url: raw.replace(/[)\].,!?]+$/, '') }))
         .find(m => isAllowedLink(m.url));
     if (!urlMatch) return 'ignored';
-    if (!(await isPremium(uid))) { await reply(from, MSG.notPremium); return 'not-premium'; }
+    // a lapsed premium account is told once, then its texts are ignored until she renews
+    const phoneRef = db.collection('phoneNumbers').doc(from);
+    if (!(await isPremium(uid))) {
+        const p = await phoneRef.get();
+        if (!(p.exists && p.data().lapsedNotified === true)) {
+            await reply(from, MSG.notPremium);
+            await phoneRef.set({ lapsedNotified: true }, { merge: true });
+        }
+        return 'not-premium';
+    }
     const url = urlMatch.url;
     const hashtags = [...new Set((text.replace(urlMatch.raw, ' ').match(/#[\p{L}\p{N}_-]+/gu) || []).map(h => h.slice(1)))];
 
@@ -220,6 +229,7 @@ async function addFind(from, uid, text) {
             }
         }
     } catch (e) { console.error('tagging failed:', e.message); }
+    try { await phoneRef.set({ lapsedNotified: false }, { merge: true }); } catch (e) {}
     return 'saved';
 }
 
