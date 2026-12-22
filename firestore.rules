@@ -1,0 +1,159 @@
+rules_version = '2';
+
+// Girlchan database rules.
+// Everyone can look. People can only change their own things. A few jobs are admin only.
+// Phone numbers for text-to-girlchan are closed to everyone; only the site's own
+// server code touches them.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() {
+      return signedIn() && request.auth.uid in [
+        'D3nHi7OKBMU583Ibr2koBAVdxsB2',   // main account
+        'yEdoUGre5FWUWw8tIBGxLkpPVi33'    // checkit.finds
+      ];
+    }
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isPremium() { return signedIn() && myProfile().get('premium', false) == true; }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Things a member can never set on her own account: only payments (the server) or an admin can.
+    function lockedProfileKeys() {
+      return ['premium', 'premiumSince', 'stripeCustomerId', 'featured', 'featuredAt',
+              'featuredBlurb', 'canTheme', 'textingLinked'];
+    }
+
+    // ---------- profiles ----------
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if me(uid) && !request.resource.data.keys().hasAny(lockedProfileKeys());
+      allow update: if isAdmin() || (me(uid) && !changedKeys().hasAny(lockedProfileKeys()));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- finds ----------
+    match /images/{imageId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin()
+        || (me(resource.data.userId) && request.resource.data.userId == resource.data.userId);
+      allow delete: if isAdmin() || me(resource.data.userId);
+    }
+
+    // ---------- albums ----------
+    match /showcases/{albumId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAdmin()
+        || (me(resource.data.ownerId) && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isAdmin() || me(resource.data.ownerId);
+    }
+
+    // ---------- shared collections (the group ones in the side menu) ----------
+    match /collections/{collectionId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        // any member can add or remove finds
+        || (signedIn() && changedKeys().hasOnly(['images']))
+        // premium members can decorate the board
+        || (isPremium() && changedKeys().hasOnly([
+              'boardWallUrl', 'boardWallOpacity', 'boardWallStyle', 'boardWallTileSize',
+              'boardWallTint', 'boardWallTintStrength', 'boardWallBy']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- brand log (the shared one) ----------
+    match /brandLog/{entryId} {
+      allow read: if true;
+      allow create: if (isAdmin() || isPremium()) && request.resource.data.addedBy == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || me(resource.data.addedBy);
+    }
+
+    // ---------- personal brand logs ----------
+    match /userBrandLogs/{entryId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAdmin()
+        || (me(resource.data.ownerId) && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isAdmin() || me(resource.data.ownerId);
+    }
+
+    // ---------- outfits ----------
+    match /outfits/{outfitId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin()
+        || (me(resource.data.userId) && request.resource.data.userId == resource.data.userId);
+      allow delete: if isAdmin() || me(resource.data.userId);
+    }
+
+    // ---------- chat ----------
+    match /chat/{messageId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- profile photos picked from listings ----------
+    match /claimedPhotos/{itemId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if me(resource.data.userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isAdmin() || me(resource.data.userId);
+    }
+
+    // ---------- curator subscriptions ----------
+    match /curatorSubs/{subId} {
+      allow read: if signedIn() && (
+        resource == null || isAdmin()
+        || resource.data.buyerId == request.auth.uid
+        || resource.data.curatorId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // ---------- site-wide settings ----------
+    match /siteTheme/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() || (signedIn() && myProfile().get('canTheme', false) == true);
+    }
+    match /homepageAuto/{docId} {
+      allow read: if true;
+      allow write: if signedIn();   // the saved copy of today's homepage, refreshed by whoever loads it first
+    }
+    match /todayPinned/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /featuredSellers/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- text to girlchan ----------
+    // A premium member can create a one-time code for herself. Nobody can read codes back.
+    match /phoneLinkCodes/{code} {
+      allow create: if signedIn()
+        && (isPremium() || isAdmin())
+        && code.matches('^[0-9]{6}$')
+        && request.resource.data.keys().hasOnly(['uid', 'expiresAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(20, 'm');
+      allow read, update, delete: if false;
+    }
+    // Phone numbers and texting records: closed to everyone. Only the server code uses them.
+    match /phoneNumbers/{number} { allow read, write: if false; }
+    match /smsInbound/{id}       { allow read, write: if false; }
+    match /smsReplies/{id}       { allow read, write: if false; }
+
+    // Anything not listed above is closed.
+  }
+}
