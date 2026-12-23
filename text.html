@@ -34,6 +34,8 @@
   .profile .name { font-weight: bold; font-size: 12px; margin-bottom: 8px; }
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .tile { aspect-ratio: 3/4; display: flex; align-items: center; justify-content: center; font-size: 24px; background: #f5f5f5; position: relative; }
+  .tile svg { width: 62%; height: auto; fill: currentColor; color: #ff2d9b; }
+  .album svg { width: 18px; height: 18px; fill: currentColor; color: #ff2d9b; vertical-align: -3px; margin-right: 4px; }
   .tile.new { background: #F9FF00; outline: 2px solid #000; opacity: 0; transform: scale(.4); animation: land .5s 1.5s forwards; }
   .tile.new::after { content: 'new!'; position: absolute; top: -9px; right: -9px; background: #ff2d9b; color: #fff; font-size: 9px; font-weight: bold; padding: 1px 5px; border: 2px solid #000; transform: rotate(8deg); }
   @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -93,12 +95,12 @@
     <div class="profile">
       <div class="name">your girlchan &#9825;</div>
       <div class="grid">
-        <div class="tile new">&#128090;</div>
-        <div class="tile">&#128092;</div>
-        <div class="tile">&#128096;</div>
-        <div class="tile">&#128087;</div>
-        <div class="tile">&#129509;</div>
-        <div class="tile">&#128086;</div>
+        <div class="tile new"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 6 L8 10 L3 20 L10 24 L13 19 V42 H35 V19 L38 24 L45 20 L40 10 L32 6 C30 11 18 11 16 6 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 20 H38 L42 40 Q42 43 39 43 H9 Q6 43 6 40 Z"/><path d="M16 21 C16 5 32 5 32 21" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 13 C11 13 14 21 22 26 C30 31 38 30 44 32 C47 33 46 38 43 38 H28 C22 38 17 33 12 27 L11 43 H7 L5 22 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 5 L20 12 H28 L31 5 L34 6 L31 19 L42 43 H6 L17 19 L14 6 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 5 L24 13 L31 5 L39 9 L45 30 L39 32 L37 21 V43 H26 V17 L24 15 L22 17 V43 H11 V21 L9 32 L3 30 L9 9 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5 H36 L39 43 H28 L24 19 L20 43 H9 Z"/></svg></div>
       </div>
     </div>
   </div>
@@ -114,7 +116,7 @@
   <div class="hash">
     <span class="chip">your link <b>#bags</b></span>
     <span class="arrow" style="font-size:24px; width:auto; transform:none;">&rarr;</span>
-    <span class="album">&#128092; Bags</span>
+    <span class="album"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 20 H38 L42 40 Q42 43 39 43 H9 Q6 43 6 40 Z"/><path d="M16 21 C16 5 32 5 32 21" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg> Bags</span>
   </div>
   <p class="note">end with # and the album name. no album yet? we'll make one.</p>
 
