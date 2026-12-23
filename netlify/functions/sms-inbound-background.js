@@ -75,11 +75,11 @@ function isAllowedLink(url) {
     } catch (e) { return false; }
 }
 
-const WELCOME = "welcome to girlchan direct msg! save this number and text us the links to your finds for a quick, easy way to upload straight to girlchan. want it directly in an album? end with # and the album name, like #bags or #coquette. no album by that name? we'll make one. reply HELP for help or STOP to leave. msg & data rates may apply";
+const WELCOME = "welcome to girlchan direct msg! save this number and text us the links to your finds for a quick, easy way to upload straight to girlchan. want it directly in an album? end with # and the album name, like #bags or #coquette. no album by that name? we'll make one. msg freq varies. msg & data rates may apply. reply HELP for help or STOP to leave.";
 const MSG = {
     linkFailed: "girlchan direct msg: that link didn't go through. the listing might be gone or we couldn't find a photo. try another one! reply STOP to leave",
     badCode: "girlchan direct msg: that code didn't match or it expired. grab a new one on your profile. reply STOP to leave",
-    notPremium: "girlchan direct msg: texting your finds is a premium perk. you can upgrade on your profile at girlchan.shopfinds.app. reply STOP to leave",
+    notPremium: "girlchan direct msg: we couldn't save that because premium isn't active on your account. reply STOP to leave",
     oops: "girlchan direct msg: something went wrong on our end saving that. try again in a minute. reply STOP to leave"
 };
 
