@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>tagger check</title>
+<body style="font-family:monospace;padding:20px"><h3>tagger check</h3><pre id="out">running...</pre>
+<script>
+(async () => {
+  const out = document.getElementById('out');
+  const img = 'https://i.ebayimg.com/images/g/sXEAAOSwS5tiwZx5/s-l1600.jpg';
+  const t0 = Date.now();
+  try {
+    const res = await fetch('/.netlify/functions/ai-tagger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: img }) });
+    const text = await res.text();
+    out.textContent = 'DONE status ' + res.status + ' in ' + (Date.now() - t0) + 'ms\n' + text.slice(0, 900);
+  } catch (e) { out.textContent = 'DONE fetch error after ' + (Date.now() - t0) + 'ms: ' + e.message; }
+})();
+</script></body>
