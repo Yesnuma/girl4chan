@@ -4157,9 +4157,11 @@ window.loadMyProfile = async function(addToHistory = true) {
                 // text girlchan!: shown to the owner once texting is switched on (admins always see it)
                 (async () => {
                     try {
+                        // let the profile header and its tabs get placed on the page first
+                        await new Promise(r => setTimeout(r, 0));
                         let on = isAdmin();
                         if (!on) { const pub = await getDoc(doc(db, 'textingConfig', 'public')); on = pub.exists() && pub.data().on === true; }
-                        if (!on || !profileHeader.isConnected) return;
+                        if (!on || !profileHeader.isConnected || profileHeader.querySelector('.gc-textgc')) return;
                         const tg = document.createElement('a');
                         tg.href = '#';
                         tg.className = 'gc-textgc';
