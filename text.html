@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>girlchan direct msg - girlchan</title>
+<meta name="description" content="Text a link and it uploads directly into your girlchan account. A premium perk.">
+<link rel="icon" href="/favicon.png">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Courier New', Courier, monospace; background: #fff; color: #000; line-height: 1.5; font-size: 14px; }
+  a { color: #0600ff; }
+  .bar { background: #9ed2f5; border-bottom: 1px solid #7ab8db; padding: 10px 15px; text-align: center; }
+  .bar a { color: #0600ff; font-family: Arial, sans-serif; font-weight: bold; font-size: 18px; text-decoration: none; }
+  main { max-width: 640px; margin: 0 auto; padding: 30px 18px 40px; text-align: center; }
+  h1 { font-size: 28px; line-height: 1.15; }
+  h1 span { background: #F9FF00; padding: 0 6px; }
+  .tag { margin: 10px 0 26px; font-size: 15px; }
+  h2 { font-size: 16px; margin: 44px 0 16px; }
+  h2::before, h2::after { content: ' \2726 '; color: #ff2d9b; }
+
+  /* the little scene: phone -> profile */
+  .scene { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+  .phone { width: 200px; height: 330px; border: 3px solid #000; border-radius: 30px; box-shadow: 6px 6px 0 #0600ff; background: #fff; padding: 12px 10px; position: relative; text-align: left; }
+  .phone::before { content: ''; position: absolute; top: 8px; left: 50%; width: 54px; height: 8px; margin-left: -27px; background: #000; border-radius: 8px; }
+  .who { margin-top: 14px; padding-bottom: 8px; border-bottom: 1px solid #ddd; text-align: center; font-size: 11px; font-weight: bold; }
+  .who i { display: block; width: 30px; height: 30px; margin: 0 auto 3px; border-radius: 50%; background: #9ed2f5; border: 2px solid #000; font-style: normal; line-height: 26px; color: #0600ff; }
+  .bubble { background: #0600ff; color: #fff; font-family: Arial, sans-serif; font-size: 12px; line-height: 1.35; padding: 8px 11px; border-radius: 16px 16px 4px 16px; margin: 14px 0 0 auto; width: fit-content; max-width: 160px; word-break: break-word; opacity: 0; animation: pop .5s .4s forwards; }
+  .bubble b { color: #F9FF00; }
+  .sent { font-family: Arial, sans-serif; font-size: 9px; color: #999; text-align: right; margin-top: 3px; opacity: 0; animation: pop .4s 1s forwards; }
+  .typing { position: absolute; left: 10px; right: 10px; bottom: 12px; border: 2px solid #000; border-radius: 18px; padding: 6px 10px; font-size: 10px; color: #999; }
+  .arrow { font-size: 34px; font-weight: bold; color: #ff2d9b; }
+  .profile { width: 200px; border: 3px solid #000; box-shadow: 6px 6px 0 #ff2d9b; background: #fff; padding: 10px; }
+  .profile .name { font-weight: bold; font-size: 12px; margin-bottom: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .tile { aspect-ratio: 3/4; display: flex; align-items: center; justify-content: center; font-size: 24px; background: #f5f5f5; position: relative; }
+  .tile svg { width: 62%; height: auto; fill: currentColor; color: #ff2d9b; }
+  .album svg { width: 18px; height: 18px; fill: currentColor; color: #ff2d9b; vertical-align: -3px; margin-right: 4px; }
+  .tile.new { background: #F9FF00; outline: 2px solid #000; opacity: 0; transform: scale(.4); animation: land .5s 1.5s forwards; }
+  .tile.new::after { content: 'new!'; position: absolute; top: -9px; right: -9px; background: #ff2d9b; color: #fff; font-size: 9px; font-weight: bold; padding: 1px 5px; border: 2px solid #000; transform: rotate(8deg); }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes land { to { opacity: 1; transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .bubble, .sent, .tile.new { animation: none; opacity: 1; transform: none; } }
+  @media (max-width: 480px) { .arrow { width: 100%; transform: rotate(90deg); } }
+
+  /* steps */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .step { border: 2px solid #000; padding: 14px 8px 12px; box-shadow: 4px 4px 0 #9ed2f5; }
+  .step .num { display: inline-block; width: 24px; height: 24px; line-height: 21px; border: 2px solid #000; border-radius: 50%; background: #F9FF00; font-weight: bold; font-size: 12px; }
+  .step .pic { font-size: 30px; margin: 6px 0 2px; }
+  .step b { display: block; font-size: 13px; }
+  .step small { font-size: 11px; color: #555; }
+  @media (max-width: 480px) { .steps { grid-template-columns: 1fr; } }
+
+  .hash { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .chip { background: #0600ff; color: #fff; font-family: Arial, sans-serif; font-size: 13px; padding: 7px 12px; border-radius: 16px 16px 4px 16px; }
+  .chip b { color: #F9FF00; }
+  .album { border: 2px solid #000; padding: 6px 12px; font-weight: bold; box-shadow: 3px 3px 0 #ff2d9b; }
+  .note { font-size: 12px; color: #555; margin-top: 10px; }
+
+  .shops { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .shops span { border: 1.5px solid #000; border-radius: 20px; padding: 3px 11px; font-size: 12px; }
+
+  .btn { display: inline-block; background: #0600ff; color: #fff; font-weight: bold; font-size: 15px; text-decoration: none; padding: 13px 24px; border: 2px solid #000; box-shadow: 4px 4px 0 #000; }
+  .cta { margin-top: 44px; padding: 26px 14px; background: #9ed2f5; border: 2px solid #000; }
+  .cta p { margin-bottom: 14px; font-weight: bold; }
+  .cta small { display: block; margin-top: 12px; font-size: 11px; }
+
+  .fine { text-align: left; margin-top: 44px; border-top: 1px dashed #999; padding-top: 22px; font-size: 12px; color: #333; }
+  .fine h3 { font-size: 13px; margin-bottom: 10px; }
+  .fine p, .fine li { margin-bottom: 8px; }
+  .fine ul { padding-left: 18px; }
+  .box { border: 2px solid #000; padding: 14px; margin: 12px 0 16px; }
+  .box .label { font-size: 11px; color: #666; margin-bottom: 6px; }
+  .box .code { font-size: 20px; font-weight: bold; letter-spacing: 2px; margin: 4px 0 8px; }
+  footer { max-width: 640px; margin: 0 auto; padding: 0 18px 40px; font-size: 12px; color: #666; text-align: center; }
+  footer a { color: #666; }
+</style>
+</head>
+<body>
+<div class="bar"><a href="/">girlchan</a></div>
+<main>
+
+  <h1>girlchan <span>direct msg</span></h1>
+  <p class="tag">text a link and it uploads directly into your account!</p>
+
+  <div class="scene" aria-label="A phone texting a listing link, which appears as a new find on a girlchan profile">
+    <div class="phone">
+      <div class="who"><i>&#10022;</i>girlchan</div>
+      <div class="bubble">ebay.com/itm/pink-baby-tee <b>#tops</b></div>
+      <div class="sent">delivered</div>
+      <div class="typing">text message</div>
+    </div>
+    <div class="arrow">&rarr;</div>
+    <div class="profile">
+      <div class="name">your girlchan &#9825;</div>
+      <div class="grid">
+        <div class="tile new"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 6 L8 10 L3 20 L10 24 L13 19 V42 H35 V19 L38 24 L45 20 L40 10 L32 6 C30 11 18 11 16 6 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 20 H38 L42 40 Q42 43 39 43 H9 Q6 43 6 40 Z"/><path d="M16 21 C16 5 32 5 32 21" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 13 C11 13 14 21 22 26 C30 31 38 30 44 32 C47 33 46 38 43 38 H28 C22 38 17 33 12 27 L11 43 H7 L5 22 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 5 L20 12 H28 L31 5 L34 6 L31 19 L42 43 H6 L17 19 L14 6 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 5 L24 13 L31 5 L39 9 L45 30 L39 32 L37 21 V43 H26 V17 L24 15 L22 17 V43 H11 V21 L9 32 L3 30 L9 9 Z"/></svg></div>
+        <div class="tile"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5 H36 L39 43 H28 L24 19 L20 43 H9 Z"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>how it works</h2>
+  <div class="steps">
+    <div class="step"><span class="num">1</span><div class="pic">&#9733;</div><b>subscribe</b><small>unlock the girlchan number</small></div>
+    <div class="step"><span class="num">2</span><div class="pic">&#128241;</div><b>link your phone</b><small>text us your code, once</small></div>
+    <div class="step"><span class="num">3</span><div class="pic">&#128172;</div><b>text your finds</b><small>any listing link, anytime</small></div>
+  </div>
+
+  <h2>straight into an album</h2>
+  <div class="hash">
+    <span class="chip">your link <b>#bags</b></span>
+    <span class="arrow" style="font-size:24px; width:auto; transform:none;">&rarr;</span>
+    <span class="album"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 20 H38 L42 40 Q42 43 39 43 H9 Q6 43 6 40 Z"/><path d="M16 21 C16 5 32 5 32 21" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg> Bags</span>
+  </div>
+  <p class="note">end with # and the album name. no album yet? we'll make one.</p>
+
+  <h2>works with</h2>
+  <div class="shops"><span>eBay</span><span>Poshmark</span><span>Vinted</span><span>Etsy</span><span>Depop</span><span>Mercari</span><span>Grailed</span><span>The RealReal</span><span>Vestiaire</span></div>
+
+  <div class="cta">
+    <p>subscribe for full access to the girlchan number, the easiest way to upload your finds.</p>
+    <a class="btn" href="/">subscribe now to unlock the number</a>
+    <small>log in on girlchan, then tap &#9733; upgrade in the menu</small>
+  </div>
+
+  <div class="fine">
+    <h3>the fine print</h3>
+    <p>girlchan direct msg is for premium members. You sign up from your own profile: tap <b>link my phone</b>, and you'll see this before you text your code.</p>
+    <div class="box">
+      <div class="label">link my phone</div>
+      <p>Text this code to the girlchan number from the phone you want to link:</p>
+      <div class="code">GC 482913</div>
+      <p>By texting this code you agree to get texts from girlchan direct msg about your account: a one-time welcome, and a reply when a link you text can't be saved. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to opt out or HELP for help. See our <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</p>
+    </div>
+    <ul>
+      <li><b>What we text you:</b> one welcome message, and a reply only if a link couldn't be saved. No ads, no promotions.</li>
+      <li><b>Message frequency</b> varies with how often you text us. <b>Msg &amp; data rates may apply.</b></li>
+      <li>Reply <b>STOP</b> anytime to opt out, or <b>HELP</b> for help. You can also email <a href="mailto:shopfinds.app@gmail.com">shopfinds.app@gmail.com</a>.</li>
+      <li><b>Your number stays private.</b> We use it only to save your finds and send these messages. We never sell it or share it with third parties or affiliates for marketing. See our <a href="/privacy">privacy policy</a>.</li>
+    </ul>
+  </div>
+
+</main>
+<footer><a href="/text">girlchan direct msg</a> &middot; <a href="/terms">terms</a> &middot; <a href="/privacy">privacy</a> &middot; <a href="/">back to girlchan</a></footer>
+</body>
+</html>
