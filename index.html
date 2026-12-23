@@ -170,6 +170,10 @@
             }
         }
 
+        .gc-textgc { display:inline-flex; flex-direction:column; align-items:center; margin:10px 0 2px; padding:6px 14px; border:2px solid #000; background:#F9FF00; box-shadow:3px 3px 0 #ff2d9b; font-family:'Courier New',monospace; text-decoration:none; color:#000; line-height:1.3; }
+        .gc-textgc b { font-size:13px; }
+        .gc-textgc span { font-size:9px; color:#333; }
+
         .page-title {
             font-size: 16px;
             font-weight: bold;
@@ -4150,6 +4154,22 @@ window.loadMyProfile = async function(addToHistory = true) {
                     profileHeader.appendChild(upgradeEl);
                 }
                 
+                // text girlchan!: shown to the owner once texting is switched on (admins always see it)
+                (async () => {
+                    try {
+                        let on = isAdmin();
+                        if (!on) { const pub = await getDoc(doc(db, 'textingConfig', 'public')); on = pub.exists() && pub.data().on === true; }
+                        if (!on || !profileHeader.isConnected) return;
+                        const tg = document.createElement('a');
+                        tg.href = '#';
+                        tg.className = 'gc-textgc';
+                        tg.innerHTML = '<b>text girlchan!</b><span>make uploading easy peasy</span>';
+                        tg.onclick = (e) => { e.preventDefault(); window.openTextGirlchan(); };
+                        const tabs = profileHeader.querySelector('#profileTabRow');
+                        if (tabs) profileHeader.insertBefore(tg, tabs); else profileHeader.appendChild(tg);
+                    } catch (e) {}
+                })();
+
                 grid.parentNode.insertBefore(profileHeader, grid);
                 if (window.isPremium === true || isAdmin()) {
                     // the edit link lives inside the albums tab now
@@ -9019,6 +9039,129 @@ function removeUndoToast() {
                 alert('Error: ' + error.message);
             }
         };
+       // ── text girlchan! (girlchan direct msg): get a code, text it, phone is linked ──
+       window.openTextGirlchan = async function() {
+           if (!auth.currentUser) return;
+           const uid = auth.currentUser.uid;
+           const old = document.getElementById('textGcModal'); if (old) old.remove();
+           let stopWatching = null;
+           const wrap = document.createElement('div');
+           wrap.id = 'textGcModal';
+           wrap.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:5000; display:flex; align-items:center; justify-content:center; padding:16px;';
+           const box = document.createElement('div');
+           box.style.cssText = 'background:#fff; border:2px solid #000; box-shadow:5px 5px 0 #0600ff; max-width:340px; width:100%; max-height:90vh; overflow:auto; padding:18px; font-family:Courier New,monospace; font-size:12px; line-height:1.5; text-align:center; position:relative;';
+           wrap.appendChild(box);
+           const close = () => { if (stopWatching) stopWatching(); wrap.remove(); };
+           wrap.onclick = (e) => { if (e.target === wrap) close(); };
+           document.body.appendChild(wrap);
+           const head = '<a href="#" id="tgClose" style="position:absolute; top:6px; right:10px; color:#999; text-decoration:none; font-size:16px;">×</a>' +
+               '<div style="font-size:18px; font-weight:bold;">text girlchan!</div>' +
+               '<div style="color:#666; margin-bottom:14px;">make uploading easy peasy</div>';
+           const fine = '<p style="font-size:10px; color:#555; text-align:left; margin-top:12px;">By texting this code you agree to get texts from girlchan direct msg about your account: a one-time welcome, and a reply when a link you text can\'t be saved. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to opt out or HELP for help. See our <a href="/terms" target="_blank">terms</a> and <a href="/privacy" target="_blank">privacy policy</a>.</p>';
+           const btn = 'background:#0600ff; color:#fff; border:2px solid #000; padding:8px 18px; font-family:Courier New,monospace; font-size:12px; font-weight:bold; cursor:pointer; box-shadow:3px 3px 0 #000;';
+           const paint = (html) => { box.innerHTML = head + html; box.querySelector('#tgClose').onclick = (e) => { e.preventDefault(); close(); }; };
+           const pretty = (n) => { const d = String(n || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : String(n || ''); };
+
+           // free accounts: what it is, and how to get it
+           if (!(window.isPremium === true || isAdmin())) {
+               paint('<p>Text a link and it uploads directly into your account!</p>' +
+                   '<p style="margin:10px 0 14px;">Subscribe for full access to the girlchan number.</p>' +
+                   '<button id="tgUp" style="' + btn + '">subscribe now to unlock the number</button>' +
+                   '<p style="margin-top:14px;"><a href="/text" target="_blank">see how it works →</a></p>');
+               box.querySelector('#tgUp').onclick = () => { close(); upgradeToPremium(); };
+               return;
+           }
+
+           paint('<p>one sec...</p>');
+           let number = '';
+           try { const n = await getDoc(doc(db, 'textingConfig', 'number')); if (n.exists()) number = n.data().number || ''; } catch (e) {}
+
+           const adminTools = async () => {
+               if (!isAdmin()) return '';
+               let on = false;
+               try { const p = await getDoc(doc(db, 'textingConfig', 'public')); on = p.exists() && p.data().on === true; } catch (e) {}
+               return '<div style="margin-top:16px; padding-top:10px; border-top:1px dashed #999; font-size:10px; color:#999;">admin: ' +
+                   '<a href="#" id="tgSetNum" style="color:#999;">⚙ set the number</a> · ' +
+                   '<a href="#" id="tgToggle" style="color:#999;">⚙ ' + (on ? 'hide from members' : 'show to members') + '</a>' +
+                   '<div>members ' + (on ? 'can see this now' : "can't see this yet") + '</div></div>';
+           };
+           const wireAdmin = () => {
+               const sn = box.querySelector('#tgSetNum');
+               if (sn) sn.onclick = async (e) => {
+                   e.preventDefault();
+                   const v = prompt('the girlchan number members should text (digits, with area code):', number);
+                   if (!v) return;
+                   const digits = v.replace(/\D/g, '');
+                   if (digits.length < 10) { alert('that needs to be a full phone number'); return; }
+                   try { await setDoc(doc(db, 'textingConfig', 'number'), { number: '+1' + digits.slice(-10) }); close(); window.openTextGirlchan(); }
+                   catch (err) { alert('failed: ' + err.message); }
+               };
+               const tg = box.querySelector('#tgToggle');
+               if (tg) tg.onclick = async (e) => {
+                   e.preventDefault();
+                   try {
+                       const p = await getDoc(doc(db, 'textingConfig', 'public'));
+                       const on = p.exists() && p.data().on === true;
+                       await setDoc(doc(db, 'textingConfig', 'public'), { on: !on });
+                       close(); window.openTextGirlchan();
+                   } catch (err) { alert('failed: ' + err.message); }
+               };
+           };
+
+           const showLinked = async () => {
+               paint('<div style="font-size:26px; color:#ff2d9b;">✓</div><p><b>your phone is linked</b></p>' +
+                   '<p style="margin:8px 0;">text any listing link to</p>' +
+                   '<div style="font-size:18px; font-weight:bold; margin-bottom:6px;">' + pretty(number) + '</div>' +
+                   '<p style="color:#666;">want it in an album? end with # and the album name, like #bags</p>' +
+                   '<p style="margin-top:14px;"><a href="#" id="tgUnlink" style="color:#999; font-size:11px;">unlink my phone</a></p>' + await adminTools());
+               wireAdmin();
+               box.querySelector('#tgUnlink').onclick = async (e) => {
+                   e.preventDefault();
+                   if (!confirm('unlink your phone? texts from it will stop saving to your girlchan.')) return;
+                   e.target.textContent = 'unlinking...';
+                   try {
+                       const token = await auth.currentUser.getIdToken();
+                       const res = await fetch('/.netlify/functions/sms-unlink', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token } });
+                       if (!res.ok) throw new Error('could not unlink');
+                       close(); window.openTextGirlchan();
+                   } catch (err) { alert('that did not work, try again in a minute'); e.target.textContent = 'unlink my phone'; }
+               };
+           };
+
+           const showCode = async () => {
+               if (!number) {
+                   paint('<p>texting is not switched on yet. check back soon ♡</p>' + await adminTools());
+                   wireAdmin();
+                   return;
+               }
+               // a fresh one-time code for this account; if a code is somehow taken, try another
+               let code = '';
+               for (let tries = 0; tries < 4 && !code; tries++) {
+                   const c = String(Math.floor(100000 + Math.random() * 900000));
+                   try { await setDoc(doc(db, 'phoneLinkCodes', c), { uid: uid, expiresAt: new Date(Date.now() + 10 * 60 * 1000) }); code = c; } catch (e) {}
+               }
+               if (!code) { paint('<p>could not make a code right now. try again in a minute.</p>' + await adminTools()); wireAdmin(); return; }
+               paint('<p>text this code to</p>' +
+                   '<div style="font-size:18px; font-weight:bold;">' + pretty(number) + '</div>' +
+                   '<p style="margin-top:10px;">from the phone you want to use:</p>' +
+                   '<div style="font-size:26px; font-weight:bold; letter-spacing:2px; background:#F9FF00; border:2px solid #000; padding:6px; margin:8px 0;">GC ' + code + '</div>' +
+                   '<a href="sms:' + number + '?&body=GC%20' + code + '" style="' + btn + ' display:inline-block; text-decoration:none;">open my texts</a>' +
+                   '<p id="tgWait" style="color:#999; margin-top:12px;">waiting for your text... (code lasts 10 minutes)</p>' +
+                   fine + await adminTools());
+               wireAdmin();
+           };
+
+           // watch the account: the moment the text arrives, this flips to linked
+           let shown = '';
+           stopWatching = onSnapshot(doc(db, 'users', uid), (snap) => {
+               const linked = snap.exists() && snap.data().textingLinked === true;
+               const want = linked ? 'linked' : 'code';
+               if (want === shown) return;
+               shown = want;
+               if (linked) showLinked(); else showCode();
+           }, () => { if (!shown) { shown = 'code'; showCode(); } });
+       };
+
        window.upgradeToPremium = function() {
     if (!requireAuth()) return;
     document.getElementById('premiumModal').style.display = 'flex';
